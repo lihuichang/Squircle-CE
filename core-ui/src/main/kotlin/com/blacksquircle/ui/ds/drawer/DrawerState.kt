@@ -51,6 +51,10 @@ class DrawerState(
     confirmStateChange: (DrawerValue) -> Boolean = { true }
 ) {
 
+    // The state based configuration is deprecated, but the replacement
+    // (AnchoredDraggableDefaults.flingBehavior) hardcodes the fling velocity threshold
+    // to 125.dp/s and does not expose it, which would change the drawer gesture behavior.
+    @Suppress("DEPRECATION")
     internal val anchoredDraggableState = AnchoredDraggableState(
         initialValue = initialValue,
         snapAnimationSpec = tween(durationMillis = 256),
@@ -126,7 +130,6 @@ class DrawerState(
      * swipe finishes. If an animation is running, this is the target value of that animation.
      * Finally, if no swipe or animation is in progress, this is the same as the [currentValue].
      */
-    @Suppress("OPT_IN_MARKER_ON_WRONG_TARGET")
     val targetValue: DrawerValue
         get() = anchoredDraggableState.targetValue
 
@@ -135,7 +138,6 @@ class DrawerState(
      * initialized.
      * @see [AnchoredDraggableState.offset] for more information.
      */
-    @Suppress("OPT_IN_MARKER_ON_WRONG_TARGET")
     val offset: Float
         get() = anchoredDraggableState.offset
 

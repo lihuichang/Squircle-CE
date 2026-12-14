@@ -24,6 +24,7 @@ import com.blacksquircle.ui.core.settings.SettingsManager
 import com.blacksquircle.ui.feature.terminal.api.interactor.TerminalInteractor
 import com.blacksquircle.ui.feature.terminal.api.model.RuntimeType
 import com.blacksquircle.ui.feature.terminal.api.model.ShellArgs
+import com.termux.shared.shell.command.ExecutionCommand
 import com.termux.shared.termux.TermuxConstants.*
 import com.termux.shared.termux.TermuxConstants.TERMUX_APP.*
 import com.termux.shared.termux.TermuxConstants.TERMUX_APP.RUN_COMMAND_SERVICE.*
@@ -66,7 +67,7 @@ internal class TerminalInteractorImpl(
                 putExtra(EXTRA_COMMAND_PATH, TERMUX_PREFIX_DIR_PATH + TERMUX_SHELL)
                 putExtra(EXTRA_WORKDIR, args?.workingDir)
                 // https://github.com/termux/termux-app/commit/b94dc7eea93962f11b55cd9f5cb7aff715a1f4a6
-                putExtra(EXTRA_BACKGROUND, false)
+                putExtra(EXTRA_RUNNER, ExecutionCommand.Runner.APP_SHELL.getName())
             }
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
                 context.startForegroundService(intent)

@@ -17,6 +17,7 @@
 package com.blacksquircle.ui.filesystem.base.model
 
 @Retention(AnnotationRetention.SOURCE)
+@Target(AnnotationTarget.PROPERTY)
 annotation class Permission {
     companion object {
 

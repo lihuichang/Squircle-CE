@@ -32,7 +32,9 @@ dependencies {
 
     implementation(libs.ibm.icu4j)
     implementation(libs.kotlinx.coroutines.core)
-    implementation(libs.libsu.io)
+
+    // Filesystem.Mapper is implemented with SuFile, so consumers need it on the compile classpath
+    api(libs.libsu.io)
 
     api(project(":filesystems:filesystem-base"))
 }
