@@ -26,7 +26,7 @@ interface EditorInteractor {
     val eventBus: Flow<EditorApiEvent>
 
     suspend fun openFile(fileModel: FileModel)
-    suspend fun openFileUri(fileUri: Uri)
+    suspend fun openFileUri(fileUri: Uri, grantFlags: Int = 0)
     suspend fun renameFile(fileModel: FileModel, newName: String)
     suspend fun deleteFile(fileModel: FileModel)
 }

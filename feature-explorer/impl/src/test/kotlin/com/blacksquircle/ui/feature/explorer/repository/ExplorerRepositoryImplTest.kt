@@ -158,7 +158,7 @@ class ExplorerRepositoryImplTest {
         // Then
         verify(exactly = 1) { taskManager.execute(TaskType.CREATE, any()) }
         coVerify(exactly = 1) { filesystemFactory.create(filesystemUuid) }
-        verify(exactly = 1) { filesystem.createFile(child) }
+        verify(exactly = 1) { filesystem.createFile(parent, child.name, child.isDirectory) }
     }
 
     @Test

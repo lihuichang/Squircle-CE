@@ -17,7 +17,9 @@
 package com.blacksquircle.ui.feature.explorer.data.repository
 
 import android.content.Context
+import android.content.Intent
 import android.net.Uri
+import android.provider.DocumentsContract
 import com.blacksquircle.ui.core.database.dao.workspace.WorkspaceDao
 import com.blacksquircle.ui.core.extensions.PermissionException
 import com.blacksquircle.ui.core.extensions.extractFilePath
@@ -41,6 +43,7 @@ import com.blacksquircle.ui.filesystem.base.Filesystem
 import com.blacksquircle.ui.filesystem.base.exception.FileNotFoundException
 import com.blacksquircle.ui.filesystem.base.model.FileModel
 import com.blacksquircle.ui.filesystem.local.LocalFilesystem
+import com.blacksquircle.ui.filesystem.saf.SAFFilesystem
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.collect
@@ -90,9 +93,72 @@ internal class ExplorerRepositoryImpl(
 
     override suspend fun createWorkspace(fileUri: Uri) {
         withContext(dispatcherProvider.io()) {
-            val absolutePath = fileUri.extractFilePath()
-                ?: throw FileNotFoundException(fileUri.toString())
-            createWorkspace(absolutePath)
+            // The primary storage tree can be accessed directly, but only when
+            // the all files access permission is granted.
+            val absolutePath = fileUri.extractFilePath()?.takeIf {
+                context.isStorageAccessGranted()
+            }
+            if (absolutePath != null) {
+                createWorkspace(absolutePath)
+            } else {
+                // The tree belongs to another DocumentsProvider (SD card, USB drive,
+                // applications shared storage), it should be accessed using SAF.
+                createSafWorkspace(fileUri)
+            }
+        }
+    }
+
+    private suspend fun createSafWorkspace(treeUri: Uri) {
+        takePersistableUriPermission(treeUri)
+        val name = queryTreeDisplayName(treeUri)
+            ?: treeUri.lastPathSegment.orEmpty().substringAfterLast(':')
+        val workspace = WorkspaceModel(
+            uuid = UUID.randomUUID().toString(),
+            name = name.ifEmpty { treeUri.authority.orEmpty() },
+            type = WorkspaceType.CUSTOM,
+            defaultLocation = FileModel(
+                fileUri = treeUri.toString(),
+                filesystemUuid = SAFFilesystem.SAF_UUID,
+                name = name,
+                isDirectory = true,
+            ),
+        )
+        val workspaceEntity = WorkspaceMapper.toEntity(workspace)
+        workspaceDao.insert(workspaceEntity)
+    }
+
+    private fun takePersistableUriPermission(treeUri: Uri) {
+        val readWriteFlags = Intent.FLAG_GRANT_READ_URI_PERMISSION or
+            Intent.FLAG_GRANT_WRITE_URI_PERMISSION
+        try {
+            context.contentResolver.takePersistableUriPermission(treeUri, readWriteFlags)
+        } catch (e: SecurityException) {
+            try {
+                context.contentResolver.takePersistableUriPermission(
+                    treeUri, Intent.FLAG_GRANT_READ_URI_PERMISSION
+                )
+            } catch (e: SecurityException) {
+                throw FileNotFoundException(treeUri.toString())
+            }
+        }
+    }
+
+    private fun queryTreeDisplayName(treeUri: Uri): String? {
+        return try {
+            val documentUri = DocumentsContract.buildDocumentUriUsingTree(
+                treeUri, DocumentsContract.getTreeDocumentId(treeUri)
+            )
+            context.contentResolver.query(
+                /* uri = */ documentUri,
+                /* projection = */ arrayOf(DocumentsContract.Document.COLUMN_DISPLAY_NAME),
+                /* selection = */ null,
+                /* selectionArgs = */ null,
+                /* sortOrder = */ null,
+            )?.use { cursor ->
+                if (cursor.moveToFirst()) cursor.getString(0) else null
+            }
+        } catch (e: Exception) {
+            null
         }
     }
 
@@ -116,13 +182,27 @@ internal class ExplorerRepositoryImpl(
 
     override suspend fun deleteWorkspace(uuid: String) {
         withContext(dispatcherProvider.io()) {
+            val workspace = workspaceDao.load(uuid)
             workspaceDao.delete(uuid)
+            if (workspace?.filesystemUuid == SAFFilesystem.SAF_UUID) {
+                runCatching {
+                    context.contentResolver.releasePersistableUriPermission(
+                        Uri.parse(workspace.fileUri),
+                        Intent.FLAG_GRANT_READ_URI_PERMISSION or
+                            Intent.FLAG_GRANT_WRITE_URI_PERMISSION,
+                    )
+                }
+            }
         }
     }
 
     override suspend fun listFiles(parent: FileModel): List<FileModel> {
         return withContext(dispatcherProvider.io()) {
-            if (!context.isStorageAccessGranted()) {
+            // SAF workspaces are accessed using the permissions granted for the tree,
+            // the all files access permission is not required for them.
+            if (parent.filesystemUuid != SAFFilesystem.SAF_UUID &&
+                !context.isStorageAccessGranted()
+            ) {
                 throw PermissionException()
             }
             val filesystem = currentFilesystem()
@@ -133,20 +213,15 @@ internal class ExplorerRepositoryImpl(
     override fun createFile(parent: FileModel, fileName: String, isFolder: Boolean): String {
         return taskManager.execute(TaskType.CREATE) { update ->
             val filesystem = currentFilesystem()
-            val fileModel = parent.copy(
-                fileUri = parent.fileUri + File.separator + fileName,
-                name = fileName,
-                isDirectory = isFolder,
-            )
 
             val progress = TaskStatus.Progress(
                 count = 1,
                 totalCount = 1,
-                details = fileModel.path
+                details = fileName,
             )
             update(progress)
 
-            filesystem.createFile(fileModel)
+            filesystem.createFile(parent, fileName, isFolder)
             delay(100)
         }
     }

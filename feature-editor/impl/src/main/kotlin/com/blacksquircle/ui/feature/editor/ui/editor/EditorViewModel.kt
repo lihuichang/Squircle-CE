@@ -195,7 +195,14 @@ internal class EditorViewModel @Inject constructor(
                 val document = documents[selectedPosition].document
                 val content = documents[selectedPosition].content ?: return@launch
 
-                documentRepository.saveExternal(document, content, fileUri)
+                val updatedDocument = documentRepository.saveExternal(document, content, fileUri)
+
+                documents = documents.mapSelected { state ->
+                    state.copy(document = updatedDocument)
+                }
+                _viewState.update {
+                    it.copy(documents = documents)
+                }
 
                 val message = stringProvider.getString(R.string.editor_toast_file_saved)
                 _viewEvent.send(ViewEvent.Toast(message))
@@ -1130,10 +1137,10 @@ internal class EditorViewModel @Inject constructor(
         }
     }
 
-    fun onFileOpened(fileUri: Uri) {
+    fun onFileOpened(fileUri: Uri, grantFlags: Int = 0) {
         viewModelScope.launch {
             try {
-                val document = documentRepository.openExternal(fileUri, documents.size)
+                val document = documentRepository.openExternal(fileUri, documents.size, grantFlags)
                 loadDocument(document, fromUser = true)
             } catch (e: CancellationException) {
                 throw e
@@ -1356,7 +1363,7 @@ internal class EditorViewModel @Inject constructor(
                         }
 
                         is EditorApiEvent.OpenFileUri -> {
-                            onFileOpened(event.fileUri)
+                            onFileOpened(event.fileUri, event.grantFlags)
                         }
 
                         is EditorApiEvent.RenameFile -> {

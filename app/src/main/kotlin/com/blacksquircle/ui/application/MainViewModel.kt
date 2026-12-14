@@ -71,7 +71,7 @@ internal class MainViewModel @Inject constructor(
     fun onNewIntent(intent: Intent) {
         viewModelScope.launch {
             val fileUri = intent.data ?: return@launch
-            editorInteractor.openFileUri(fileUri)
+            editorInteractor.openFileUri(fileUri, intent.flags)
         }
     }
 

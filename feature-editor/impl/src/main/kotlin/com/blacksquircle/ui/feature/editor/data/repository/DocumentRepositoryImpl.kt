@@ -29,6 +29,7 @@ import com.blacksquircle.ui.feature.editor.data.extensions.charsetFor
 import com.blacksquircle.ui.feature.editor.data.extensions.openUriAsContent
 import com.blacksquircle.ui.feature.editor.data.extensions.openUriAsDocument
 import com.blacksquircle.ui.feature.editor.data.extensions.openUriAsFile
+import com.blacksquircle.ui.feature.editor.data.extensions.queryDisplayName
 import com.blacksquircle.ui.feature.editor.data.manager.CacheManager
 import com.blacksquircle.ui.feature.editor.data.mapper.DocumentMapper
 import com.blacksquircle.ui.feature.editor.data.model.FileAssociation
@@ -102,7 +103,9 @@ internal class DocumentRepositoryImpl(
             if (cacheManager.isCached(document)) {
                 cacheManager.loadContent(document)
             } else {
-                if (!context.isStorageAccessGranted()) {
+                if (document.filesystemUuid != SAFFilesystem.SAF_UUID &&
+                    !context.isStorageAccessGranted()
+                ) {
                     throw PermissionException()
                 }
                 val filesystem = filesystemFactory.create(document.filesystemUuid)
@@ -217,11 +220,11 @@ internal class DocumentRepositoryImpl(
         }
     }
 
-    override suspend fun openExternal(fileUri: Uri, position: Int): DocumentModel {
+    override suspend fun openExternal(fileUri: Uri, position: Int, grantFlags: Int): DocumentModel {
         return withContext(dispatcherProvider.io()) {
             val fileModel = when {
                 DocumentsContract.isDocumentUri(context, fileUri) -> {
-                    context.openUriAsDocument(fileUri)
+                    context.openUriAsDocument(fileUri, grantFlags)
                 }
 
                 fileUri.scheme == ContentResolver.SCHEME_CONTENT -> {
@@ -238,8 +241,12 @@ internal class DocumentRepositoryImpl(
         }
     }
 
-    override suspend fun saveExternal(document: DocumentModel, content: Content, fileUri: Uri) {
-        withContext(dispatcherProvider.io()) {
+    override suspend fun saveExternal(
+        document: DocumentModel,
+        content: Content,
+        fileUri: Uri,
+    ): DocumentModel {
+        return withContext(dispatcherProvider.io()) {
             val filesystemUuid = SAFFilesystem.SAF_UUID
             val filesystem = filesystemFactory.create(filesystemUuid)
             val fileModel = DocumentMapper.toModel(
@@ -253,6 +260,19 @@ internal class DocumentRepositoryImpl(
                 linebreak = LineBreak.of(settingsManager.lineBreakForSaving),
             )
             filesystem.saveFile(fileModel, content.toString(), fileParams)
+
+            // Rebind the document to the new location so that the further saves
+            // don't silently write to the previous file.
+            val updatedDocument = document.copy(
+                fileUri = fileUri.toString(),
+                filesystemUuid = filesystemUuid,
+                displayName = context.queryDisplayName(fileUri) ?: document.displayName,
+                modified = false,
+                gitRepository = null,
+            )
+            documentDao.update(DocumentMapper.toEntity(updatedDocument))
+            cacheDocument(updatedDocument, content)
+            updatedDocument
         }
     }
 }

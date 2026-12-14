@@ -19,6 +19,7 @@ package com.blacksquircle.ui.filesystem.base
 import com.blacksquircle.ui.filesystem.base.model.FileModel
 import com.blacksquircle.ui.filesystem.base.model.FileParams
 import kotlinx.coroutines.flow.Flow
+import java.io.File
 
 interface Filesystem {
 
@@ -26,6 +27,21 @@ interface Filesystem {
 
     fun listFiles(parent: FileModel): List<FileModel>
     fun createFile(fileModel: FileModel)
+
+    /**
+     * Creates a file or a directory inside the [parent] directory.
+     * The default implementation builds the child path using the file separator,
+     * filesystems with a non file path model (e.g. SAF) should override it.
+     */
+    fun createFile(parent: FileModel, fileName: String, isDirectory: Boolean) {
+        createFile(
+            parent.copy(
+                fileUri = parent.fileUri + File.separator + fileName,
+                name = fileName,
+                isDirectory = isDirectory,
+            )
+        )
+    }
     fun renameFile(source: FileModel, name: String)
     fun deleteFile(fileModel: FileModel)
     fun copyFile(source: FileModel, dest: FileModel)

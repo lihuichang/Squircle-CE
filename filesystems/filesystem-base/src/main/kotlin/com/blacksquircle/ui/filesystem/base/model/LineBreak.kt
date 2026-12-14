@@ -22,8 +22,8 @@ enum class LineBreak(
     val replacement: String
 ) {
     LF("lf", "(\\r\\n|\\r)".toRegex(), "\n"),
-    CRLF("crlf", "[\\r\\n]".toRegex(), "\r\n"),
-    CR("cr", "(\\r\\n|\\n)".toRegex(), "\r");
+    CRLF("crlf", "(\\r\\n|\\r|\\n)".toRegex(), "\r\n"),
+    CR("cr", "(\\r\\n|\\r|\\n)".toRegex(), "\r");
 
     companion object {
 

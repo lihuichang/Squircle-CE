@@ -27,14 +27,8 @@ import com.blacksquircle.ui.filesystem.local.LocalFilesystem
 import com.blacksquircle.ui.filesystem.saf.SAFFilesystem
 import timber.log.Timber
 
-internal fun Context.openUriAsDocument(fileUri: Uri): FileModel {
-    try {
-        val flags = Intent.FLAG_GRANT_READ_URI_PERMISSION or
-            Intent.FLAG_GRANT_WRITE_URI_PERMISSION
-        contentResolver.takePersistableUriPermission(fileUri, flags)
-    } catch (e: SecurityException) {
-        Timber.e(e, e.message)
-    }
+internal fun Context.openUriAsDocument(fileUri: Uri, grantFlags: Int = 0): FileModel {
+    takePersistableUriPermission(fileUri, grantFlags)
     return contentResolver.query(
         /* uri = */ fileUri,
         /* projection = */ arrayOf(Document.COLUMN_DISPLAY_NAME),
@@ -54,6 +48,56 @@ internal fun Context.openUriAsDocument(fileUri: Uri): FileModel {
         }
     } ?: run {
         throw FileNotFoundException(fileUri.toString())
+    }
+}
+
+/**
+ * Takes the persistable permission only for the flags which were actually granted by
+ * the sender. Trying to take a write permission which was never granted fails with
+ * a SecurityException, so the read permission is used as a fallback.
+ */
+private fun Context.takePersistableUriPermission(fileUri: Uri, grantFlags: Int) {
+    val readWriteFlags = Intent.FLAG_GRANT_READ_URI_PERMISSION or
+        Intent.FLAG_GRANT_WRITE_URI_PERMISSION
+    val grantedFlags = if (grantFlags == 0) {
+        readWriteFlags
+    } else {
+        grantFlags and readWriteFlags
+    }
+    if (grantedFlags == 0) {
+        return
+    }
+    try {
+        contentResolver.takePersistableUriPermission(fileUri, grantedFlags)
+    } catch (e: SecurityException) {
+        Timber.e(e, e.message)
+        if (grantedFlags != Intent.FLAG_GRANT_READ_URI_PERMISSION) {
+            try {
+                contentResolver.takePersistableUriPermission(
+                    fileUri, Intent.FLAG_GRANT_READ_URI_PERMISSION
+                )
+            } catch (e: SecurityException) {
+                Timber.e(e, e.message)
+            }
+        }
+    }
+}
+
+internal fun Context.queryDisplayName(fileUri: Uri): String? {
+    return try {
+        contentResolver.query(
+            /* uri = */ fileUri,
+            /* projection = */ arrayOf(Document.COLUMN_DISPLAY_NAME),
+            /* selection = */ null,
+            /* selectionArgs = */ null,
+            /* sortOrder = */ null,
+        )?.use { cursor ->
+            val columnName = cursor.getColumnIndex(Document.COLUMN_DISPLAY_NAME)
+            if (columnName != -1 && cursor.moveToFirst()) cursor.getString(columnName) else null
+        }
+    } catch (e: Exception) {
+        Timber.e(e, e.message)
+        null
     }
 }
 

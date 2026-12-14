@@ -33,8 +33,8 @@ internal class EditorInteractorImpl : EditorInteractor {
         _eventBus.send(EditorApiEvent.OpenFile(fileModel))
     }
 
-    override suspend fun openFileUri(fileUri: Uri) {
-        _eventBus.send(EditorApiEvent.OpenFileUri(fileUri))
+    override suspend fun openFileUri(fileUri: Uri, grantFlags: Int) {
+        _eventBus.send(EditorApiEvent.OpenFileUri(fileUri, grantFlags))
     }
 
     override suspend fun renameFile(fileModel: FileModel, newName: String) {

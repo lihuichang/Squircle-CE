@@ -41,6 +41,6 @@ internal interface DocumentRepository {
     suspend fun changeModified(document: DocumentModel, modified: Boolean)
     suspend fun changeLanguage(document: DocumentModel, language: String)
 
-    suspend fun openExternal(fileUri: Uri, position: Int): DocumentModel
-    suspend fun saveExternal(document: DocumentModel, content: Content, fileUri: Uri)
+    suspend fun openExternal(fileUri: Uri, position: Int, grantFlags: Int = 0): DocumentModel
+    suspend fun saveExternal(document: DocumentModel, content: Content, fileUri: Uri): DocumentModel
 }
