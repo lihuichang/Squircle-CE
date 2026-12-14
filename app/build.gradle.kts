@@ -29,7 +29,7 @@ android {
 
     defaultConfig {
         applicationId = "com.blacksquircle.ui"
-        versionCode = 10033
+        versionCode = 10034
         versionName = "2026.12.14"
     }
     compileOptions {
