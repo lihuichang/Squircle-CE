@@ -127,7 +127,29 @@ internal class EditorViewModel @Inject constructor(
 
     fun onNewFileClicked() {
         viewModelScope.launch {
-            _viewEvent.send(EditorViewEvent.CreateFileContract)
+            try {
+                currentJob?.cancel()
+                val document = documentRepository.createDocument(documents.size)
+
+                documents = documents + DocumentState(document)
+                selectedPosition = documents.size - 1
+
+                _viewState.update {
+                    it.copy(
+                        documents = documents,
+                        selectedDocument = selectedPosition,
+                        isLoading = true,
+                    )
+                }
+
+                _viewEvent.send(EditorViewEvent.ScrollToEnd)
+                loadDocument(document, fromUser = true)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Timber.e(e, e.message)
+                _viewEvent.send(ViewEvent.Toast(e.message.orEmpty()))
+            }
         }
     }
 
@@ -146,6 +168,13 @@ internal class EditorViewModel @Inject constructor(
 
                 val document = documents[selectedPosition].document
                 val content = documents[selectedPosition].content ?: return@launch
+
+                if (document.isNew) {
+                    /** Ask for the destination only when the file is first saved */
+                    val fileName = document.displayName.ifEmpty { defaultFileName() }
+                    _viewEvent.send(EditorViewEvent.SaveAsFileContract(fileName))
+                    return@launch
+                }
 
                 val updatedDocument = document.copy(
                     modified = false,
@@ -181,7 +210,8 @@ internal class EditorViewModel @Inject constructor(
                 return@launch
             }
             val document = documents[selectedPosition].document
-            _viewEvent.send(EditorViewEvent.SaveAsFileContract(document.displayName))
+            val fileName = document.displayName.ifEmpty { defaultFileName() }
+            _viewEvent.send(EditorViewEvent.SaveAsFileContract(fileName))
         }
     }
 
@@ -195,13 +225,24 @@ internal class EditorViewModel @Inject constructor(
                 val document = documents[selectedPosition].document
                 val content = documents[selectedPosition].content ?: return@launch
 
-                val updatedDocument = documentRepository.saveExternal(document, content, fileUri)
+                val updatedDocument = if (document.isNew) {
+                    /** Bind the chosen location to the document and persist its content */
+                    documentRepository.saveExternal(document, content, fileUri)
+                    documentRepository.attachDestination(document, fileUri)
+                } else {
+                    documentRepository.saveExternal(document, content, fileUri)
+                }
 
                 documents = documents.mapSelected { state ->
                     state.copy(document = updatedDocument)
                 }
                 _viewState.update {
                     it.copy(documents = documents)
+                }
+
+                if (updatedDocument.language != document.language) {
+                    languageInteractor.registerGrammar(updatedDocument.language)
+                    _viewEvent.send(EditorViewEvent.LanguageChanged(updatedDocument.language))
                 }
 
                 val message = stringProvider.getString(R.string.editor_toast_file_saved)
@@ -1141,7 +1182,22 @@ internal class EditorViewModel @Inject constructor(
         viewModelScope.launch {
             try {
                 val document = documentRepository.openExternal(fileUri, documents.size, grantFlags)
-                loadDocument(document, fromUser = true)
+                val existingIndex = documents.indexOf { it.document.fileUri == document.fileUri }
+                if (existingIndex != -1) {
+                    val existingState = documents[existingIndex]
+                    selectedPosition = existingIndex
+                    _viewState.update {
+                        it.copy(
+                            selectedDocument = existingIndex,
+                            isLoading = existingState.content == null,
+                        )
+                    }
+                    if (existingState.content == null) {
+                        loadDocument(document, fromUser = false)
+                    }
+                } else {
+                    loadDocument(document, fromUser = true)
+                }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -1223,7 +1279,11 @@ internal class EditorViewModel @Inject constructor(
             try {
                 /** Check if [document] is already added to tabs */
                 val existingIndex = documents.indexOf { it.document.fileUri == document.fileUri }
-                if (existingIndex == selectedPosition && selectedPosition != -1 && fromUser) {
+                val isLoaded = existingIndex != -1 &&
+                    existingIndex == selectedPosition &&
+                    documents[existingIndex].content != null
+                if (isLoaded) {
+                    _viewState.update { it.copy(isLoading = false) }
                     return@launch
                 }
 
@@ -1408,6 +1468,14 @@ internal class EditorViewModel @Inject constructor(
         } else {
             state
         }
+    }
+
+    private fun defaultFileName(): String {
+        val baseName = stringProvider.getString(UiR.string.common_untitled)
+
+        // Number the suggested name when several untitled buffers are open
+        val newDocuments = documents.count { it.document.isNew }
+        return if (newDocuments <= 1) baseName else "$baseName $newDocuments"
     }
 
     private suspend fun loadSettings(): EditorSettings = EditorSettings(

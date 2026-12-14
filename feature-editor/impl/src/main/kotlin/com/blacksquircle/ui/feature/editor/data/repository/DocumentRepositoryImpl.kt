@@ -64,6 +64,29 @@ internal class DocumentRepositoryImpl(
         }
     }
 
+    override suspend fun createDocument(position: Int): DocumentModel {
+        return withContext(dispatcherProvider.io()) {
+            val uuid = UUID.randomUUID().toString()
+            val document = DocumentModel(
+                uuid = uuid,
+                fileUri = "squircle://untitled/$uuid",
+                filesystemUuid = LocalFilesystem.LOCAL_UUID,
+                displayName = "",
+                language = LanguageScope.TEXT,
+                modified = true,
+                position = position,
+                scrollX = 0,
+                scrollY = 0,
+                selectionStart = 0,
+                selectionEnd = 0,
+                gitRepository = null,
+                isNew = true,
+            )
+            documentDao.insert(DocumentMapper.toEntity(document))
+            document
+        }
+    }
+
     override suspend fun openDocument(fileModel: FileModel, position: Int): DocumentModel {
         return withContext(dispatcherProvider.io()) {
             val entity = documentDao.load(fileModel.fileUri)
@@ -102,6 +125,10 @@ internal class DocumentRepositoryImpl(
 
             if (cacheManager.isCached(document)) {
                 cacheManager.loadContent(document)
+            } else if (document.isNew) {
+                Content().also { content ->
+                    cacheDocument(document, content)
+                }
             } else {
                 if (document.filesystemUuid != SAFFilesystem.SAF_UUID &&
                     !context.isStorageAccessGranted()
@@ -228,7 +255,7 @@ internal class DocumentRepositoryImpl(
                 }
 
                 fileUri.scheme == ContentResolver.SCHEME_CONTENT -> {
-                    context.openUriAsContent(fileUri)
+                    context.openUriAsContent(fileUri, grantFlags)
                 }
 
                 fileUri.scheme == ContentResolver.SCHEME_FILE -> {
@@ -238,6 +265,28 @@ internal class DocumentRepositoryImpl(
                 else -> throw IllegalArgumentException("File $fileUri not found")
             }
             openDocument(fileModel, position)
+        }
+    }
+
+    override suspend fun attachDestination(document: DocumentModel, fileUri: Uri): DocumentModel {
+        return withContext(dispatcherProvider.io()) {
+            val displayName = context.queryDisplayName(fileUri)
+                ?.takeIf { it.isNotEmpty() }
+                ?: fileUri.lastPathSegment.orEmpty().ifEmpty { document.displayName }
+            val language = FileAssociation.guessLanguage(
+                "." + displayName.substringAfterLast('.')
+            ) ?: document.language
+
+            val destination = document.copy(
+                fileUri = fileUri.toString(),
+                filesystemUuid = SAFFilesystem.SAF_UUID,
+                displayName = displayName,
+                language = language,
+                modified = false,
+                isNew = false,
+            )
+            documentDao.update(DocumentMapper.toEntity(destination))
+            destination
         }
     }
 

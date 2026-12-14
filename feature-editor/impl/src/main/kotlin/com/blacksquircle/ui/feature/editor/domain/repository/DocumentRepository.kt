@@ -25,6 +25,7 @@ internal interface DocumentRepository {
 
     suspend fun loadDocuments(): List<DocumentModel>
 
+    suspend fun createDocument(position: Int): DocumentModel
     suspend fun openDocument(fileModel: FileModel, position: Int): DocumentModel
     suspend fun loadDocument(document: DocumentModel): Content
     suspend fun saveDocument(document: DocumentModel, content: Content)
@@ -43,4 +44,5 @@ internal interface DocumentRepository {
 
     suspend fun openExternal(fileUri: Uri, position: Int, grantFlags: Int = 0): DocumentModel
     suspend fun saveExternal(document: DocumentModel, content: Content, fileUri: Uri): DocumentModel
+    suspend fun attachDestination(document: DocumentModel, fileUri: Uri): DocumentModel
 }

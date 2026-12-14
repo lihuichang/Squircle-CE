@@ -20,7 +20,6 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.provider.DocumentsContract.Document
-import android.provider.MediaStore
 import com.blacksquircle.ui.filesystem.base.exception.FileNotFoundException
 import com.blacksquircle.ui.filesystem.base.model.FileModel
 import com.blacksquircle.ui.filesystem.local.LocalFilesystem
@@ -101,34 +100,16 @@ internal fun Context.queryDisplayName(fileUri: Uri): String? {
     }
 }
 
-internal fun Context.openUriAsContent(fileUri: Uri): FileModel {
-    val filePath = contentResolver.query(
-        /* uri = */ fileUri,
-        /* projection = */ arrayOf(MediaStore.Files.FileColumns.DATA),
-        /* selection = */ null,
-        /* selectionArgs = */ null,
-        /* sortOrder = */ null
-    )?.use { cursor ->
-        if (cursor.moveToFirst()) {
-            val columnIndex =
-                cursor.getColumnIndex(MediaStore.Files.FileColumns.DATA)
-            if (columnIndex != -1) {
-                return@use cursor.getString(columnIndex)
-            }
-        }
-        return@use null
-    }
-    return if (filePath == null) {
-        FileModel(
-            fileUri = fileUri.toString(),
-            filesystemUuid = SAFFilesystem.SAF_UUID,
-        )
-    } else {
-        FileModel(
-            fileUri = LocalFilesystem.LOCAL_SCHEME + filePath,
-            filesystemUuid = LocalFilesystem.LOCAL_UUID,
-        )
-    }
+internal fun Context.openUriAsContent(fileUri: Uri, grantFlags: Int = 0): FileModel {
+    takePersistableUriPermission(fileUri, grantFlags)
+
+    // The DATA column is not exposed by every provider and is not reliable on
+    // scoped storage, so always stream the content URI through the content resolver.
+    return FileModel(
+        fileUri = fileUri.toString(),
+        filesystemUuid = SAFFilesystem.SAF_UUID,
+        name = queryDisplayName(fileUri) ?: fileUri.lastPathSegment.orEmpty(),
+    )
 }
 
 internal fun openUriAsFile(fileUri: Uri): FileModel {

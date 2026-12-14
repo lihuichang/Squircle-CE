@@ -25,6 +25,11 @@
 
 5. 提交身份使用本仓库局部配置：`user.name=lihuichang`、`user.email=lihuichang@sina.com`。
 
+6. **每次提交同步更新版本号**（`app/build.gradle.kts`）：
+   - `versionCode`：以克隆分叉点 `a16e1b2` 为 `10028` 基准，此后每多一次提交加 1
+     （`versionCode = 10028 + 自 a16e1b2 起的提交数，含本次提交`）
+   - `versionName`：使用提交当天日期，格式 `YYYY.M.D`，月份和天数不补 0
+
 ## 构建环境
 
 - JDK 17：`H:\Build\jdk-17.0.12`，Android SDK：`H:\Build\Android\Sdk`
