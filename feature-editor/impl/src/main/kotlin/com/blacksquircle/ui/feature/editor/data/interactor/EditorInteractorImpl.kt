@@ -44,4 +44,8 @@ internal class EditorInteractorImpl : EditorInteractor {
     override suspend fun deleteFile(fileModel: FileModel) {
         _eventBus.send(EditorApiEvent.DeleteFile(fileModel))
     }
+
+    override suspend fun notifyVersionRestored(fileUri: String) {
+        _eventBus.send(EditorApiEvent.VersionRestored(fileUri))
+    }
 }

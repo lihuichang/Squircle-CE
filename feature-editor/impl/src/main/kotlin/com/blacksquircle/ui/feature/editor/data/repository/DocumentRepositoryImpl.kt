@@ -25,7 +25,11 @@ import com.blacksquircle.ui.core.extensions.PermissionException
 import com.blacksquircle.ui.core.extensions.isStorageAccessGranted
 import com.blacksquircle.ui.core.provider.coroutine.DispatcherProvider
 import com.blacksquircle.ui.core.settings.SettingsManager
-import com.blacksquircle.ui.feature.editor.data.extensions.charsetFor
+import com.blacksquircle.ui.core.versions.VersionModel
+import com.blacksquircle.ui.core.versions.VersionOrigin
+import com.blacksquircle.ui.core.versions.VersionStore
+import com.blacksquircle.ui.feature.editor.data.extensions.fileParamsForOpening
+import com.blacksquircle.ui.feature.editor.data.extensions.fileParamsForSaving
 import com.blacksquircle.ui.feature.editor.data.extensions.openUriAsContent
 import com.blacksquircle.ui.feature.editor.data.extensions.openUriAsDocument
 import com.blacksquircle.ui.feature.editor.data.extensions.openUriAsFile
@@ -41,8 +45,6 @@ import com.blacksquircle.ui.feature.editor.ui.editor.view.selectionStart
 import com.blacksquircle.ui.feature.explorer.api.factory.FilesystemFactory
 import com.blacksquircle.ui.feature.git.api.extensions.findGitRepository
 import com.blacksquircle.ui.filesystem.base.model.FileModel
-import com.blacksquircle.ui.filesystem.base.model.FileParams
-import com.blacksquircle.ui.filesystem.base.model.LineBreak
 import com.blacksquircle.ui.filesystem.local.LocalFilesystem
 import com.blacksquircle.ui.filesystem.saf.SAFFilesystem
 import io.github.rosemoe.sora.text.Content
@@ -53,6 +55,7 @@ internal class DocumentRepositoryImpl(
     private val dispatcherProvider: DispatcherProvider,
     private val settingsManager: SettingsManager,
     private val cacheManager: CacheManager,
+    private val versionStore: VersionStore,
     private val documentDao: DocumentDao,
     private val filesystemFactory: FilesystemFactory,
     private val context: Context,
@@ -137,28 +140,41 @@ internal class DocumentRepositoryImpl(
                 }
                 val filesystem = filesystemFactory.create(document.filesystemUuid)
                 val fileModel = DocumentMapper.toModel(document)
-                val fileParams = FileParams(
-                    chardet = settingsManager.encodingAutoDetect,
-                    charset = charsetFor(settingsManager.encodingForOpening),
+                val fileParams = settingsManager.fileParamsForOpening()
+                val text = filesystem.loadFile(fileModel, fileParams)
+                versionStore.capture(
+                    filesystemUuid = document.filesystemUuid,
+                    fileUri = document.fileUri,
+                    displayName = document.displayName,
+                    text = text,
+                    origin = VersionOrigin.OPEN,
                 )
-                Content(filesystem.loadFile(fileModel, fileParams)).also { content ->
+                Content(text).also { content ->
                     cacheDocument(document, content)
                 }
             }
         }
     }
 
-    override suspend fun saveDocument(document: DocumentModel, content: Content) {
+    override suspend fun saveDocument(
+        document: DocumentModel,
+        content: Content,
+        origin: VersionOrigin,
+    ) {
         withContext(dispatcherProvider.io()) {
             val filesystem = filesystemFactory.create(document.filesystemUuid)
             val fileModel = DocumentMapper.toModel(document)
-            val fileParams = FileParams(
-                charset = charsetFor(settingsManager.encodingForSaving),
-                linebreak = LineBreak.of(settingsManager.lineBreakForSaving),
+            val fileParams = settingsManager.fileParamsForSaving()
+            val text = content.toString()
+            filesystem.saveFile(fileModel, text, fileParams)
+            versionStore.capture(
+                filesystemUuid = document.filesystemUuid,
+                fileUri = document.fileUri,
+                displayName = document.displayName,
+                text = text,
+                origin = origin,
             )
-            filesystem.saveFile(fileModel, content.toString(), fileParams).also {
-                cacheDocument(document, content)
-            }
+            cacheDocument(document, content)
         }
     }
 
@@ -304,11 +320,9 @@ internal class DocumentRepositoryImpl(
                     filesystemUuid = filesystemUuid,
                 )
             )
-            val fileParams = FileParams(
-                charset = charsetFor(settingsManager.encodingForSaving),
-                linebreak = LineBreak.of(settingsManager.lineBreakForSaving),
-            )
-            filesystem.saveFile(fileModel, content.toString(), fileParams)
+            val fileParams = settingsManager.fileParamsForSaving()
+            val text = content.toString()
+            filesystem.saveFile(fileModel, text, fileParams)
 
             // Rebind the document to the new location so that the further saves
             // don't silently write to the previous file.
@@ -319,9 +333,113 @@ internal class DocumentRepositoryImpl(
                 modified = false,
                 gitRepository = null,
             )
+            if (!document.isNew) {
+                /** Keep the history attached to the logical file instead of its previous uri */
+                versionStore.migrate(
+                    oldFilesystemUuid = document.filesystemUuid,
+                    oldFileUri = document.fileUri,
+                    newFilesystemUuid = filesystemUuid,
+                    newFileUri = updatedDocument.fileUri,
+                    newDisplayName = updatedDocument.displayName,
+                )
+            }
+            versionStore.capture(
+                filesystemUuid = filesystemUuid,
+                fileUri = updatedDocument.fileUri,
+                displayName = updatedDocument.displayName,
+                text = text,
+                origin = VersionOrigin.SAVE_AS,
+            )
             documentDao.update(DocumentMapper.toEntity(updatedDocument))
             cacheDocument(updatedDocument, content)
             updatedDocument
+        }
+    }
+
+    override suspend fun loadVersions(document: DocumentModel): List<VersionModel> {
+        return versionStore.loadVersions(document.filesystemUuid, document.fileUri)
+    }
+
+    override suspend fun loadVersionContent(version: VersionModel): String? {
+        return versionStore.loadContent(version)
+    }
+
+    override suspend fun captureVersion(
+        document: DocumentModel,
+        content: Content,
+        origin: VersionOrigin,
+    ) {
+        withContext(dispatcherProvider.io()) {
+            versionStore.capture(
+                filesystemUuid = document.filesystemUuid,
+                fileUri = document.fileUri,
+                displayName = document.displayName,
+                text = content.toString(),
+                origin = origin,
+            )
+        }
+    }
+
+    override suspend fun restoreVersion(
+        document: DocumentModel,
+        content: Content,
+        version: VersionModel,
+    ): String {
+        return withContext(dispatcherProvider.io()) {
+            val text = versionStore.loadContent(version)
+                ?: throw IllegalStateException("Version content is missing")
+
+            /** Keep the current state so that the restore itself can be rolled back */
+            versionStore.capture(
+                filesystemUuid = document.filesystemUuid,
+                fileUri = document.fileUri,
+                displayName = document.displayName,
+                text = content.toString(),
+                origin = VersionOrigin.RESTORE_BACKUP,
+            )
+
+            val filesystem = filesystemFactory.create(document.filesystemUuid)
+            val fileModel = DocumentMapper.toModel(document)
+            val fileParams = settingsManager.fileParamsForSaving()
+            filesystem.saveFile(fileModel, text, fileParams)
+            versionStore.capture(
+                filesystemUuid = document.filesystemUuid,
+                fileUri = document.fileUri,
+                displayName = document.displayName,
+                text = text,
+                origin = VersionOrigin.RESTORE,
+            )
+            text
+        }
+    }
+
+    override suspend fun deleteVersion(version: VersionModel) {
+        versionStore.delete(version)
+    }
+
+    override suspend fun pinVersion(version: VersionModel, pinned: Boolean) {
+        versionStore.setPinned(version, pinned)
+    }
+
+    override suspend fun exportVersion(
+        document: DocumentModel,
+        version: VersionModel,
+        fileUri: Uri,
+    ) {
+        withContext(dispatcherProvider.io()) {
+            val text = versionStore.loadContent(version)
+                ?: throw IllegalStateException("Version content is missing")
+
+            val filesystemUuid = SAFFilesystem.SAF_UUID
+            val filesystem = filesystemFactory.create(filesystemUuid)
+            val fileModel = DocumentMapper.toModel(
+                document.copy(
+                    fileUri = fileUri.toString(),
+                    filesystemUuid = filesystemUuid,
+                )
+            )
+            val fileParams = settingsManager.fileParamsForSaving()
+            filesystem.saveFile(fileModel, text, fileParams)
         }
     }
 }

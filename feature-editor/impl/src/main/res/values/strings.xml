@@ -27,6 +27,24 @@
     <string name="editor_menu_file_close_others">Close Others</string>
     <string name="editor_menu_file_close_all">Close All</string>
     <string name="editor_menu_file_read_only">Read Only</string>
+    <string name="editor_menu_file_versions">Version History</string>
+
+    <string name="editor_versions_title">Version History</string>
+    <string name="editor_versions_empty">No saved versions yet</string>
+    <string name="editor_versions_restore">Restore</string>
+    <string name="editor_versions_delete">Delete</string>
+    <string name="editor_versions_pin">Pin</string>
+    <string name="editor_versions_unpin">Unpin</string>
+    <string name="editor_versions_pinned">Pinned</string>
+    <string name="editor_versions_export">Save a Copy</string>
+    <string name="editor_versions_restored">Version restored</string>
+    <string name="editor_versions_diff_too_large">The file is too large, showing the snapshot without highlighting</string>
+    <string name="editor_versions_origin_open">Opened</string>
+    <string name="editor_versions_origin_save">Saved</string>
+    <string name="editor_versions_origin_save_as">Saved As</string>
+    <string name="editor_versions_origin_autosave">Auto-saved</string>
+    <string name="editor_versions_origin_restore">Restored</string>
+    <string name="editor_versions_origin_restore_backup">Before restore</string>
 
     <string name="editor_menu_edit">Edit</string>
     <string name="editor_menu_edit_select_line">Select Line</string>

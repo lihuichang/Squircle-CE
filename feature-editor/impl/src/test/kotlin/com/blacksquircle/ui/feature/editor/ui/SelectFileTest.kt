@@ -19,6 +19,7 @@ package com.blacksquircle.ui.feature.editor.ui
 import com.blacksquircle.ui.core.provider.resources.StringProvider
 import com.blacksquircle.ui.core.provider.typeface.TypefaceProvider
 import com.blacksquircle.ui.core.settings.SettingsManager
+import com.blacksquircle.ui.core.versions.VersionOrigin
 import com.blacksquircle.ui.feature.editor.api.interactor.EditorInteractor
 import com.blacksquircle.ui.feature.editor.api.model.EditorApiEvent
 import com.blacksquircle.ui.feature.editor.createDocument
@@ -114,7 +115,9 @@ class SelectFileTest {
         assertEquals(documents, viewModel.viewState.value.documents)
         assertEquals(1, viewModel.viewState.value.selectedDocument)
 
-        coVerify(exactly = 0) { documentRepository.saveDocument(selected, selectedContent) }
+        coVerify(exactly = 0) {
+            documentRepository.saveDocument(selected, selectedContent, VersionOrigin.AUTOSAVE)
+        }
         coVerify(exactly = 1) { documentRepository.cacheDocument(selected, selectedContent) }
         coVerify(exactly = 1) { documentRepository.loadDocument(expected) }
     }
@@ -152,7 +155,9 @@ class SelectFileTest {
         assertEquals(documents, viewModel.viewState.value.documents)
         assertEquals(1, viewModel.viewState.value.selectedDocument)
 
-        coVerify(exactly = 1) { documentRepository.saveDocument(selected, selectedContent) }
+        coVerify(exactly = 1) {
+            documentRepository.saveDocument(selected, selectedContent, VersionOrigin.AUTOSAVE)
+        }
         coVerify(exactly = 0) { documentRepository.cacheDocument(selected, selectedContent) }
         coVerify(exactly = 1) { documentRepository.loadDocument(expected) }
     }

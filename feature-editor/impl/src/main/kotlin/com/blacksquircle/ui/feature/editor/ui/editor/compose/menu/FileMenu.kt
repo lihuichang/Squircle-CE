@@ -35,6 +35,7 @@ internal fun FileMenu(
     onSaveFileClicked: () -> Unit = {},
     onSaveFileAsClicked: () -> Unit = {},
     onReloadFileClicked: () -> Unit = {},
+    onVersionHistoryClicked: () -> Unit = {},
 ) {
     PopupMenu(
         expanded = expanded,
@@ -66,6 +67,11 @@ internal fun FileMenu(
             title = stringResource(R.string.editor_menu_file_reload),
             iconResId = UiR.drawable.ic_refresh,
             onClick = onReloadFileClicked,
+        )
+        PopupMenuItem(
+            title = stringResource(R.string.editor_menu_file_versions),
+            iconResId = UiR.drawable.ic_file_clock,
+            onClick = onVersionHistoryClicked,
         )
     }
 }

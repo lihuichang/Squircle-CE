@@ -21,20 +21,23 @@ import androidx.room.RoomDatabase
 import com.blacksquircle.ui.core.database.dao.document.DocumentDao
 import com.blacksquircle.ui.core.database.dao.font.FontDao
 import com.blacksquircle.ui.core.database.dao.server.ServerDao
+import com.blacksquircle.ui.core.database.dao.version.FileVersionDao
 import com.blacksquircle.ui.core.database.dao.workspace.WorkspaceDao
 import com.blacksquircle.ui.core.database.entity.document.DocumentEntity
 import com.blacksquircle.ui.core.database.entity.font.FontEntity
 import com.blacksquircle.ui.core.database.entity.server.ServerEntity
+import com.blacksquircle.ui.core.database.entity.version.FileVersionEntity
 import com.blacksquircle.ui.core.database.entity.workspace.WorkspaceEntity
 
 @Database(
     entities = [
         DocumentEntity::class,
+        FileVersionEntity::class,
         FontEntity::class,
         ServerEntity::class,
         WorkspaceEntity::class,
     ],
-    version = 6,
+    version = 7,
 )
 abstract class AppDatabaseImpl : RoomDatabase(), AppDatabase {
 
@@ -43,6 +46,7 @@ abstract class AppDatabaseImpl : RoomDatabase(), AppDatabase {
     }
 
     abstract override fun documentDao(): DocumentDao
+    abstract override fun fileVersionDao(): FileVersionDao
     abstract override fun fontDao(): FontDao
     abstract override fun serverDao(): ServerDao
     abstract override fun workspaceDao(): WorkspaceDao

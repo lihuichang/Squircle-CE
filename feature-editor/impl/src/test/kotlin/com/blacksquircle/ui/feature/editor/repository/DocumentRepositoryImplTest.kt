@@ -22,6 +22,7 @@ import com.blacksquircle.ui.core.database.dao.document.DocumentDao
 import com.blacksquircle.ui.core.extensions.PermissionException
 import com.blacksquircle.ui.core.extensions.isStorageAccessGranted
 import com.blacksquircle.ui.core.settings.SettingsManager
+import com.blacksquircle.ui.core.versions.VersionStore
 import com.blacksquircle.ui.feature.editor.createDocument
 import com.blacksquircle.ui.feature.editor.createDocumentEntity
 import com.blacksquircle.ui.feature.editor.data.manager.CacheManager
@@ -50,6 +51,7 @@ class DocumentRepositoryImplTest {
     private val dispatcherProvider = TestDispatcherProvider()
     private val settingsManager = mockk<SettingsManager>(relaxed = true)
     private val cacheManager = mockk<CacheManager>(relaxed = true)
+    private val versionStore = mockk<VersionStore>(relaxed = true)
     private val documentDao = mockk<DocumentDao>(relaxed = true)
     private val filesystemFactory = mockk<FilesystemFactory>(relaxed = true)
     private val context = mockk<Context>(relaxed = true)
@@ -60,6 +62,7 @@ class DocumentRepositoryImplTest {
         dispatcherProvider = dispatcherProvider,
         settingsManager = settingsManager,
         cacheManager = cacheManager,
+        versionStore = versionStore,
         documentDao = documentDao,
         filesystemFactory = filesystemFactory,
         context = context

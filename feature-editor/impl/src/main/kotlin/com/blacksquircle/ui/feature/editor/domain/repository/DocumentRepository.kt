@@ -17,6 +17,8 @@
 package com.blacksquircle.ui.feature.editor.domain.repository
 
 import android.net.Uri
+import com.blacksquircle.ui.core.versions.VersionModel
+import com.blacksquircle.ui.core.versions.VersionOrigin
 import com.blacksquircle.ui.feature.editor.domain.model.DocumentModel
 import com.blacksquircle.ui.filesystem.base.model.FileModel
 import io.github.rosemoe.sora.text.Content
@@ -28,7 +30,11 @@ internal interface DocumentRepository {
     suspend fun createDocument(position: Int): DocumentModel
     suspend fun openDocument(fileModel: FileModel, position: Int): DocumentModel
     suspend fun loadDocument(document: DocumentModel): Content
-    suspend fun saveDocument(document: DocumentModel, content: Content)
+    suspend fun saveDocument(
+        document: DocumentModel,
+        content: Content,
+        origin: VersionOrigin = VersionOrigin.SAVE,
+    )
     suspend fun cacheDocument(document: DocumentModel, content: Content)
     suspend fun updateDocument(document: DocumentModel)
     suspend fun refreshDocument(document: DocumentModel)
@@ -45,4 +51,16 @@ internal interface DocumentRepository {
     suspend fun openExternal(fileUri: Uri, position: Int, grantFlags: Int = 0): DocumentModel
     suspend fun saveExternal(document: DocumentModel, content: Content, fileUri: Uri): DocumentModel
     suspend fun attachDestination(document: DocumentModel, fileUri: Uri): DocumentModel
+
+    suspend fun loadVersions(document: DocumentModel): List<VersionModel>
+    suspend fun loadVersionContent(version: VersionModel): String?
+    suspend fun captureVersion(document: DocumentModel, content: Content, origin: VersionOrigin)
+    suspend fun restoreVersion(
+        document: DocumentModel,
+        content: Content,
+        version: VersionModel,
+    ): String
+    suspend fun deleteVersion(version: VersionModel)
+    suspend fun pinVersion(version: VersionModel, pinned: Boolean)
+    suspend fun exportVersion(document: DocumentModel, version: VersionModel, fileUri: Uri)
 }

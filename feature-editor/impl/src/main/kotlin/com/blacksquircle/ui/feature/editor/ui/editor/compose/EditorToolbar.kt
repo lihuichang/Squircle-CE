@@ -48,6 +48,7 @@ internal fun EditorToolbar(
     onSaveFileClicked: () -> Unit = {},
     onSaveFileAsClicked: () -> Unit = {},
     onReloadFileClicked: () -> Unit = {},
+    onVersionHistoryClicked: () -> Unit = {},
     onCutClicked: () -> Unit = {},
     onCopyClicked: () -> Unit = {},
     onPasteClicked: () -> Unit = {},
@@ -90,6 +91,7 @@ internal fun EditorToolbar(
                         onSaveFileClicked = { menuType = null; onSaveFileClicked() },
                         onSaveFileAsClicked = { menuType = null; onSaveFileAsClicked() },
                         onReloadFileClicked = { menuType = null; onReloadFileClicked() },
+                        onVersionHistoryClicked = { menuType = null; onVersionHistoryClicked() },
                     )
                 }
             )

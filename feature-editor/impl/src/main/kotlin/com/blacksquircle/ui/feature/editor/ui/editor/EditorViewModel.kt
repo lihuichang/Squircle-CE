@@ -26,6 +26,8 @@ import com.blacksquircle.ui.core.extensions.indexOrNull
 import com.blacksquircle.ui.core.mvi.ViewEvent
 import com.blacksquircle.ui.core.provider.resources.StringProvider
 import com.blacksquircle.ui.core.settings.SettingsManager
+import com.blacksquircle.ui.core.versions.VersionModel
+import com.blacksquircle.ui.core.versions.VersionOrigin
 import com.blacksquircle.ui.ds.extensions.toHexString
 import com.blacksquircle.ui.feature.editor.R
 import com.blacksquircle.ui.feature.editor.api.interactor.EditorInteractor
@@ -35,6 +37,7 @@ import com.blacksquircle.ui.feature.editor.api.navigation.ConfirmExitRoute
 import com.blacksquircle.ui.feature.editor.api.navigation.ForceSyntaxRoute
 import com.blacksquircle.ui.feature.editor.api.navigation.GoToLineRoute
 import com.blacksquircle.ui.feature.editor.api.navigation.InsertColorRoute
+import com.blacksquircle.ui.feature.editor.api.versions.LineDiff
 import com.blacksquircle.ui.feature.editor.domain.interactor.LanguageInteractor
 import com.blacksquircle.ui.feature.editor.domain.model.DocumentModel
 import com.blacksquircle.ui.feature.editor.domain.repository.DocumentRepository
@@ -44,6 +47,7 @@ import com.blacksquircle.ui.feature.editor.ui.editor.model.EditorSettings
 import com.blacksquircle.ui.feature.editor.ui.editor.model.ErrorAction
 import com.blacksquircle.ui.feature.editor.ui.editor.model.ErrorState
 import com.blacksquircle.ui.feature.editor.ui.editor.model.SearchState
+import com.blacksquircle.ui.feature.editor.ui.editor.model.VersionPreviewState
 import com.blacksquircle.ui.feature.editor.ui.editor.view.selectionEnd
 import com.blacksquircle.ui.feature.editor.ui.editor.view.selectionStart
 import com.blacksquircle.ui.feature.explorer.api.navigation.StorageDeniedRoute
@@ -63,6 +67,7 @@ import com.blacksquircle.ui.feature.terminal.api.navigation.TerminalRoute
 import com.blacksquircle.ui.filesystem.base.model.FileModel
 import com.blacksquircle.ui.navigation.api.Navigator
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.ensureActive
@@ -73,6 +78,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import timber.log.Timber
 import java.io.File
 import javax.inject.Inject
@@ -102,6 +108,7 @@ internal class EditorViewModel @Inject constructor(
     private var selectedPosition = -1
     private var settings = EditorSettings()
     private var currentJob: Job? = null
+    private var exportingVersion: VersionModel? = null
 
     init {
         loadDocuments()
@@ -245,6 +252,209 @@ internal class EditorViewModel @Inject constructor(
                     _viewEvent.send(EditorViewEvent.LanguageChanged(updatedDocument.language))
                 }
 
+                val message = stringProvider.getString(R.string.editor_toast_file_saved)
+                _viewEvent.send(ViewEvent.Toast(message))
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Timber.e(e, e.message)
+                _viewEvent.send(ViewEvent.Toast(e.message.orEmpty()))
+            }
+        }
+    }
+
+    fun onVersionHistoryClicked() {
+        viewModelScope.launch {
+            try {
+                if (selectedPosition !in documents.indices) {
+                    return@launch
+                }
+                val document = documents[selectedPosition].document
+                val versions = documentRepository.loadVersions(document)
+                _viewState.update {
+                    it.copy(versionHistory = versions, versionPreview = null)
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Timber.e(e, e.message)
+                _viewEvent.send(ViewEvent.Toast(e.message.orEmpty()))
+            }
+        }
+    }
+
+    fun onVersionHistoryDismissed() {
+        _viewState.update {
+            it.copy(versionHistory = null, versionPreview = null)
+        }
+    }
+
+    fun onVersionPreviewClicked(version: VersionModel) {
+        viewModelScope.launch {
+            try {
+                if (selectedPosition !in documents.indices) {
+                    return@launch
+                }
+                val content = documents[selectedPosition].content
+                val currentText = withContext(Dispatchers.Default) {
+                    content?.toString().orEmpty()
+                }
+                val versionText = documentRepository.loadVersionContent(version) ?: return@launch
+                val result = withContext(Dispatchers.Default) {
+                    LineDiff.compute(currentText, versionText)
+                }
+                _viewState.update {
+                    it.copy(
+                        versionPreview = VersionPreviewState(
+                            version = version,
+                            rows = result.rows,
+                            truncated = result.truncated,
+                        )
+                    )
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Timber.e(e, e.message)
+                _viewEvent.send(ViewEvent.Toast(e.message.orEmpty()))
+            }
+        }
+    }
+
+    fun onVersionPreviewDismissed() {
+        _viewState.update {
+            it.copy(versionPreview = null)
+        }
+    }
+
+    fun onVersionRestoreClicked(version: VersionModel) {
+        viewModelScope.launch {
+            try {
+                if (selectedPosition !in documents.indices) {
+                    return@launch
+                }
+                val state = documents[selectedPosition]
+                val content = state.content ?: return@launch
+                val document = state.document
+
+                documentRepository.restoreVersion(document, content, version)
+                documentRepository.refreshDocument(document)
+
+                val updatedDocument = document.copy(
+                    modified = false,
+                    scrollX = 0,
+                    scrollY = 0,
+                    selectionStart = 0,
+                    selectionEnd = 0,
+                )
+                documents = documents.mapSelected {
+                    it.copy(
+                        document = updatedDocument,
+                        content = null,
+                        canUndo = false,
+                        canRedo = false,
+                    )
+                }
+                _viewState.update {
+                    it.copy(
+                        documents = documents,
+                        versionHistory = null,
+                        versionPreview = null,
+                    )
+                }
+
+                loadDocument(updatedDocument, fromUser = false)
+
+                val message = stringProvider.getString(R.string.editor_versions_restored)
+                _viewEvent.send(ViewEvent.Toast(message))
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Timber.e(e, e.message)
+                _viewEvent.send(ViewEvent.Toast(e.message.orEmpty()))
+            }
+        }
+    }
+
+    fun onVersionDeleteClicked(version: VersionModel) {
+        viewModelScope.launch {
+            try {
+                if (selectedPosition !in documents.indices) {
+                    return@launch
+                }
+                documentRepository.deleteVersion(version)
+                val document = documents[selectedPosition].document
+                val versions = documentRepository.loadVersions(document)
+                _viewState.update {
+                    it.copy(
+                        versionHistory = versions,
+                        versionPreview = it.versionPreview?.takeIf { preview ->
+                            preview.version.id != version.id
+                        },
+                    )
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Timber.e(e, e.message)
+                _viewEvent.send(ViewEvent.Toast(e.message.orEmpty()))
+            }
+        }
+    }
+
+    fun onVersionPinClicked(version: VersionModel, pinned: Boolean) {
+        viewModelScope.launch {
+            try {
+                documentRepository.pinVersion(version, pinned)
+                val versions = _viewState.value.versionHistory.orEmpty().map {
+                    if (it.id == version.id) it.copy(pinned = pinned) else it
+                }
+                _viewState.update { state ->
+                    state.copy(
+                        versionHistory = versions,
+                        versionPreview = state.versionPreview?.let { preview ->
+                            if (preview.version.id == version.id) {
+                                preview.copy(version = preview.version.copy(pinned = pinned))
+                            } else {
+                                preview
+                            }
+                        },
+                    )
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Timber.e(e, e.message)
+                _viewEvent.send(ViewEvent.Toast(e.message.orEmpty()))
+            }
+        }
+    }
+
+    fun onVersionExportClicked(version: VersionModel) {
+        viewModelScope.launch {
+            if (selectedPosition !in documents.indices) {
+                return@launch
+            }
+            exportingVersion = version
+            val fileName = documents[selectedPosition].document.displayName
+                .ifEmpty { defaultFileName() }
+            _viewEvent.send(EditorViewEvent.ExportVersionContract(version.id, fileName))
+        }
+    }
+
+    fun onVersionExportSelected(versionId: Long, fileUri: Uri) {
+        viewModelScope.launch {
+            try {
+                if (selectedPosition !in documents.indices) {
+                    return@launch
+                }
+                val version = exportingVersion?.takeIf { it.id == versionId }
+                exportingVersion = null
+                if (version == null) {
+                    return@launch
+                }
+                val document = documents[selectedPosition].document
+                documentRepository.exportVersion(document, version, fileUri)
                 val message = stringProvider.getString(R.string.editor_toast_file_saved)
                 _viewEvent.send(ViewEvent.Toast(message))
             } catch (e: CancellationException) {
@@ -1165,7 +1375,11 @@ internal class EditorViewModel @Inject constructor(
                 }
 
                 if (autoSaveFiles) {
-                    documentRepository.saveDocument(updatedDocument, content)
+                    documentRepository.saveDocument(
+                        document = updatedDocument,
+                        content = content,
+                        origin = VersionOrigin.AUTOSAVE,
+                    )
                 } else {
                     documentRepository.cacheDocument(updatedDocument, content)
                 }
@@ -1273,6 +1487,59 @@ internal class EditorViewModel @Inject constructor(
         }
     }
 
+    private fun onVersionRestored(fileUri: String) {
+        viewModelScope.launch {
+            try {
+                val index = documents.indexOfFirst { it.document.fileUri == fileUri }
+                if (index == -1) {
+                    return@launch
+                }
+
+                val state = documents[index]
+                if (state.document.modified && state.content != null) {
+                    /** Keep unsaved changes so the restore never loses them */
+                    documentRepository.captureVersion(
+                        document = state.document,
+                        content = state.content,
+                        origin = VersionOrigin.RESTORE_BACKUP,
+                    )
+                }
+
+                val updatedDocument = state.document.copy(
+                    modified = false,
+                    scrollX = 0,
+                    scrollY = 0,
+                    selectionStart = 0,
+                    selectionEnd = 0,
+                )
+                documents = documents.mapIndexed { position, documentState ->
+                    if (position == index) {
+                        documentState.copy(
+                            document = updatedDocument,
+                            content = null,
+                            canUndo = false,
+                            canRedo = false,
+                        )
+                    } else {
+                        documentState
+                    }
+                }
+                _viewState.update {
+                    it.copy(documents = documents)
+                }
+
+                if (index == selectedPosition) {
+                    loadDocument(updatedDocument, fromUser = false)
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Timber.e(e, e.message)
+                _viewEvent.send(ViewEvent.Toast(e.message.orEmpty()))
+            }
+        }
+    }
+
     private fun loadDocument(document: DocumentModel, fromUser: Boolean) {
         currentJob?.cancel()
         currentJob = viewModelScope.launch {
@@ -1304,7 +1571,11 @@ internal class EditorViewModel @Inject constructor(
                         )
                         if (state.content != null) {
                             if (autoSaveFiles) {
-                                documentRepository.saveDocument(updatedDocument, state.content)
+                                documentRepository.saveDocument(
+                                    document = updatedDocument,
+                                    content = state.content,
+                                    origin = VersionOrigin.AUTOSAVE,
+                                )
                             } else {
                                 documentRepository.cacheDocument(updatedDocument, state.content)
                             }
@@ -1432,6 +1703,10 @@ internal class EditorViewModel @Inject constructor(
 
                         is EditorApiEvent.DeleteFile -> {
                             onFileDeleted(event.fileModel)
+                        }
+
+                        is EditorApiEvent.VersionRestored -> {
+                            onVersionRestored(event.fileUri)
                         }
                     }
                 }

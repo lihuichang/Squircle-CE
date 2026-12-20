@@ -46,4 +46,21 @@
     <string name="editor_close_tab_dialog_button_close">關閉</string>
     <string name="editor_empty_view_title">還沒有開啟任何檔案</string>
     <string name="editor_toast_file_saved">已儲存</string>
+    <string name="editor_menu_file_versions">版本歷史</string>
+    <string name="editor_versions_title">版本歷史</string>
+    <string name="editor_versions_empty">尚未儲存任何版本</string>
+    <string name="editor_versions_restore">還原</string>
+    <string name="editor_versions_delete">刪除</string>
+    <string name="editor_versions_pin">鎖定</string>
+    <string name="editor_versions_unpin">取消鎖定</string>
+    <string name="editor_versions_pinned">已鎖定</string>
+    <string name="editor_versions_export">另存一份</string>
+    <string name="editor_versions_restored">已還原該版本</string>
+    <string name="editor_versions_diff_too_large">檔案較大，直接顯示快照內容，未逐行標示</string>
+    <string name="editor_versions_origin_open">開啟時</string>
+    <string name="editor_versions_origin_save">儲存</string>
+    <string name="editor_versions_origin_save_as">另存為</string>
+    <string name="editor_versions_origin_autosave">自動儲存</string>
+    <string name="editor_versions_origin_restore">還原</string>
+    <string name="editor_versions_origin_restore_backup">還原前</string>
 </resources>

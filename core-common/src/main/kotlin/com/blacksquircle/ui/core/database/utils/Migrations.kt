@@ -79,4 +79,28 @@ object Migrations {
             )
         }
     }
+
+    val MIGRATION_6_7 = object : Migration(6, 7) {
+        override fun migrate(db: SupportSQLiteDatabase) {
+            db.execSQL(
+                "CREATE TABLE IF NOT EXISTS `${Tables.FILE_VERSIONS}` (" +
+                    "`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, " +
+                    "`file_key` TEXT NOT NULL, " +
+                    "`file_uri` TEXT NOT NULL, " +
+                    "`filesystem_uuid` TEXT NOT NULL, " +
+                    "`display_name` TEXT NOT NULL, " +
+                    "`created_at` INTEGER NOT NULL, " +
+                    "`size_bytes` INTEGER NOT NULL, " +
+                    "`content_hash` TEXT NOT NULL, " +
+                    "`storage_name` TEXT NOT NULL, " +
+                    "`origin` TEXT NOT NULL, " +
+                    "`pinned` INTEGER NOT NULL DEFAULT 0, " +
+                    "`label` TEXT)"
+            )
+            db.execSQL(
+                "CREATE INDEX IF NOT EXISTS `index_tbl_file_versions_file_key_created_at` " +
+                    "ON `${Tables.FILE_VERSIONS}` (`file_key`, `created_at`)"
+            )
+        }
+    }
 }

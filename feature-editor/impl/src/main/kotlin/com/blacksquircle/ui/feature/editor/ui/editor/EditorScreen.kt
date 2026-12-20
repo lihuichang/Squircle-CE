@@ -32,7 +32,10 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -51,6 +54,7 @@ import com.blacksquircle.ui.core.effect.ResultEffect
 import com.blacksquircle.ui.core.extensions.daggerViewModel
 import com.blacksquircle.ui.core.extensions.showToast
 import com.blacksquircle.ui.core.mvi.ViewEvent
+import com.blacksquircle.ui.core.versions.VersionModel
 import com.blacksquircle.ui.ds.PreviewBackground
 import com.blacksquircle.ui.ds.divider.HorizontalDivider
 import com.blacksquircle.ui.ds.drawer.DrawerState
@@ -67,6 +71,7 @@ import com.blacksquircle.ui.feature.editor.ui.editor.compose.EditorToolbar
 import com.blacksquircle.ui.feature.editor.ui.editor.compose.ErrorStatus
 import com.blacksquircle.ui.feature.editor.ui.editor.compose.ExtendedKeyboard
 import com.blacksquircle.ui.feature.editor.ui.editor.compose.SearchPanel
+import com.blacksquircle.ui.feature.editor.ui.editor.compose.VersionHistoryDialog
 import com.blacksquircle.ui.feature.editor.ui.editor.model.DocumentState
 import com.blacksquircle.ui.feature.editor.ui.editor.model.EditorController
 import com.blacksquircle.ui.feature.editor.ui.editor.model.ErrorAction
@@ -113,6 +118,14 @@ internal fun EditorScreen(
         onOpenFileClicked = viewModel::onOpenFileClicked,
         onSaveFileClicked = viewModel::onSaveFileClicked,
         onSaveFileAsClicked = viewModel::onSaveFileAsClicked,
+        onVersionHistoryClicked = viewModel::onVersionHistoryClicked,
+        onVersionHistoryDismissed = viewModel::onVersionHistoryDismissed,
+        onVersionClicked = viewModel::onVersionPreviewClicked,
+        onVersionPreviewDismissed = viewModel::onVersionPreviewDismissed,
+        onVersionRestoreClicked = viewModel::onVersionRestoreClicked,
+        onVersionDeleteClicked = viewModel::onVersionDeleteClicked,
+        onVersionPinClicked = viewModel::onVersionPinClicked,
+        onVersionExportClicked = viewModel::onVersionExportClicked,
         onReloadFileClicked = viewModel::onReloadFileClicked,
         onReadOnlyClicked = viewModel::onReadOnlyClicked,
         onContentChanged = viewModel::onContentChanged,
@@ -169,6 +182,19 @@ internal fun EditorScreen(
         }
     }
 
+    var pendingVersionId by remember { mutableStateOf<Long?>(null) }
+    val exportVersionContract = rememberCreateFileContract(MimeType.TEXT) { result ->
+        when (result) {
+            is ContractResult.Success -> {
+                pendingVersionId?.let { versionId ->
+                    viewModel.onVersionExportSelected(versionId, result.uri)
+                }
+            }
+            is ContractResult.Canceled -> Unit
+        }
+        pendingVersionId = null
+    }
+
     val activity = LocalActivity.current
     val context = LocalContext.current
     LaunchedEffect(Unit) {
@@ -188,6 +214,10 @@ internal fun EditorScreen(
                 }
                 is EditorViewEvent.SaveAsFileContract -> {
                     saveFileContract.launch(event.fileName)
+                }
+                is EditorViewEvent.ExportVersionContract -> {
+                    pendingVersionId = event.versionId
+                    exportVersionContract.launch(event.fileName)
                 }
                 is EditorViewEvent.Command -> {
                     scope.launch {
@@ -257,6 +287,14 @@ private fun EditorScreen(
     onOpenFileClicked: () -> Unit = {},
     onSaveFileClicked: () -> Unit = {},
     onSaveFileAsClicked: () -> Unit = {},
+    onVersionHistoryClicked: () -> Unit = {},
+    onVersionHistoryDismissed: () -> Unit = {},
+    onVersionClicked: (VersionModel) -> Unit = {},
+    onVersionPreviewDismissed: () -> Unit = {},
+    onVersionRestoreClicked: (VersionModel) -> Unit = {},
+    onVersionDeleteClicked: (VersionModel) -> Unit = {},
+    onVersionPinClicked: (VersionModel, Boolean) -> Unit = { _, _ -> },
+    onVersionExportClicked: (VersionModel) -> Unit = {},
     onReloadFileClicked: () -> Unit = {},
     onReadOnlyClicked: () -> Unit = {},
     onContentChanged: () -> Unit = {},
@@ -308,6 +346,7 @@ private fun EditorScreen(
                 onOpenFileClicked = onOpenFileClicked,
                 onSaveFileClicked = onSaveFileClicked,
                 onSaveFileAsClicked = onSaveFileAsClicked,
+                onVersionHistoryClicked = onVersionHistoryClicked,
                 onReloadFileClicked = onReloadFileClicked,
                 onCutClicked = onCutClicked,
                 onCopyClicked = onCopyClicked,
@@ -439,6 +478,22 @@ private fun EditorScreen(
                 }
             }
         }
+    }
+
+    val versionHistory = viewState.versionHistory
+    if (versionHistory != null) {
+        VersionHistoryDialog(
+            documentName = viewState.currentDocument?.document?.displayName.orEmpty(),
+            versions = versionHistory,
+            preview = viewState.versionPreview,
+            onDismiss = onVersionHistoryDismissed,
+            onVersionClicked = onVersionClicked,
+            onPreviewDismissed = onVersionPreviewDismissed,
+            onRestoreClicked = onVersionRestoreClicked,
+            onDeleteClicked = onVersionDeleteClicked,
+            onPinClicked = onVersionPinClicked,
+            onExportClicked = onVersionExportClicked,
+        )
     }
 }
 

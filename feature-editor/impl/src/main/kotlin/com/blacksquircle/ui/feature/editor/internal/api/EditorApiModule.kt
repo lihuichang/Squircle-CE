@@ -16,11 +16,21 @@
 
 package com.blacksquircle.ui.feature.editor.internal.api
 
+import android.content.Context
+import com.blacksquircle.ui.core.database.AppDatabase
+import com.blacksquircle.ui.core.files.Directories
+import com.blacksquircle.ui.core.provider.coroutine.DispatcherProvider
+import com.blacksquircle.ui.core.settings.SettingsManager
+import com.blacksquircle.ui.core.versions.VersionStore
 import com.blacksquircle.ui.feature.editor.api.interactor.EditorInteractor
+import com.blacksquircle.ui.feature.editor.api.interactor.VersionInteractor
 import com.blacksquircle.ui.feature.editor.api.provider.FileIconProvider
 import com.blacksquircle.ui.feature.editor.data.interactor.EditorInteractorImpl
+import com.blacksquircle.ui.feature.editor.data.interactor.VersionInteractorImpl
+import com.blacksquircle.ui.feature.editor.data.manager.CacheManager
 import com.blacksquircle.ui.feature.editor.data.provider.FileIconProviderImpl
 import com.blacksquircle.ui.feature.editor.ui.EditorEntryProvider
+import com.blacksquircle.ui.feature.explorer.api.factory.FilesystemFactory
 import com.blacksquircle.ui.navigation.api.provider.EntryProvider
 import dagger.Module
 import dagger.Provides
@@ -34,6 +44,44 @@ object EditorApiModule {
     @Singleton
     fun provideEditorInteractor(): EditorInteractor {
         return EditorInteractorImpl()
+    }
+
+    @Provides
+    @Singleton
+    fun provideVersionStore(
+        context: Context,
+        appDatabase: AppDatabase,
+        dispatcherProvider: DispatcherProvider,
+        settingsManager: SettingsManager,
+    ): VersionStore {
+        return VersionStore(
+            directory = Directories.versionsDir(context),
+            fileVersionDao = appDatabase.fileVersionDao(),
+            dispatcherProvider = dispatcherProvider,
+            settingsManager = settingsManager,
+        )
+    }
+
+    @Provides
+    @Singleton
+    fun provideVersionInteractor(
+        context: Context,
+        appDatabase: AppDatabase,
+        dispatcherProvider: DispatcherProvider,
+        settingsManager: SettingsManager,
+        versionStore: VersionStore,
+        filesystemFactory: FilesystemFactory,
+        editorInteractor: EditorInteractor,
+    ): VersionInteractor {
+        return VersionInteractorImpl(
+            dispatcherProvider = dispatcherProvider,
+            settingsManager = settingsManager,
+            versionStore = versionStore,
+            filesystemFactory = filesystemFactory,
+            documentDao = appDatabase.documentDao(),
+            cacheManager = CacheManager(Directories.documentsDir(context)),
+            editorInteractor = editorInteractor,
+        )
     }
 
     @Provides

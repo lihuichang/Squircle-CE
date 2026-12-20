@@ -18,6 +18,7 @@ package com.blacksquircle.ui.core.database.utils
 
 object Tables {
     const val DOCUMENTS = "tbl_documents"
+    const val FILE_VERSIONS = "tbl_file_versions"
     const val FONTS = "tbl_fonts"
     const val SERVERS = "tbl_servers"
     const val WORKSPACES = "tbl_workspaces"

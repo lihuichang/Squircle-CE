@@ -72,5 +72,14 @@ object Directories {
         return directory
     }
 
+    /** /data/data/com.blacksquircle.ui/files/versions */
+    fun versionsDir(context: Context): File {
+        val directory = File(context.filesDir, "versions")
+        if (!directory.exists()) {
+            directory.mkdirs()
+        }
+        return directory
+    }
+
     // endregion
 }

@@ -16,6 +16,9 @@
 
 package com.blacksquircle.ui.feature.editor.data.extensions
 
+import com.blacksquircle.ui.core.settings.SettingsManager
+import com.blacksquircle.ui.filesystem.base.model.FileParams
+import com.blacksquircle.ui.filesystem.base.model.LineBreak
 import java.nio.charset.Charset
 
 internal fun charsetFor(charsetName: String): Charset = try {
@@ -23,4 +26,18 @@ internal fun charsetFor(charsetName: String): Charset = try {
 } catch (e: Throwable) {
     e.printStackTrace()
     Charsets.UTF_8
+}
+
+internal fun SettingsManager.fileParamsForOpening(): FileParams {
+    return FileParams(
+        chardet = encodingAutoDetect,
+        charset = charsetFor(encodingForOpening),
+    )
+}
+
+internal fun SettingsManager.fileParamsForSaving(): FileParams {
+    return FileParams(
+        charset = charsetFor(encodingForSaving),
+        linebreak = LineBreak.of(lineBreakForSaving),
+    )
 }

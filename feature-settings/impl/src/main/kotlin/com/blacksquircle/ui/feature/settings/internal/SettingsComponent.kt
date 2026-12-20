@@ -19,6 +19,8 @@ package com.blacksquircle.ui.feature.settings.internal
 import android.content.Context
 import com.blacksquircle.ui.core.internal.CoreApi
 import com.blacksquircle.ui.core.internal.provideCoreApi
+import com.blacksquircle.ui.feature.editor.api.internal.EditorApi
+import com.blacksquircle.ui.feature.editor.api.internal.provideEditorApi
 import com.blacksquircle.ui.feature.settings.ui.about.AboutHeaderViewModel
 import com.blacksquircle.ui.feature.settings.ui.application.AppHeaderViewModel
 import com.blacksquircle.ui.feature.settings.ui.codestyle.CodeHeaderViewModel
@@ -27,6 +29,7 @@ import com.blacksquircle.ui.feature.settings.ui.files.FilesHeaderViewModel
 import com.blacksquircle.ui.feature.settings.ui.git.GitHeaderViewModel
 import com.blacksquircle.ui.feature.settings.ui.header.HeaderListViewModel
 import com.blacksquircle.ui.feature.settings.ui.terminal.TerminalHeaderViewModel
+import com.blacksquircle.ui.feature.settings.ui.versions.VersionHistoryViewModel
 import com.blacksquircle.ui.feature.terminal.api.internal.TerminalApi
 import com.blacksquircle.ui.feature.terminal.api.internal.provideTerminalApi
 import com.blacksquircle.ui.navigation.api.internal.NavigationApi
@@ -35,8 +38,12 @@ import dagger.Component
 
 @SettingsScope
 @Component(
+    modules = [
+        SettingsModule::class,
+    ],
     dependencies = [
         CoreApi::class,
+        EditorApi::class,
         NavigationApi::class,
         TerminalApi::class,
     ]
@@ -51,11 +58,13 @@ internal interface SettingsComponent {
     fun inject(factory: TerminalHeaderViewModel.Factory)
     fun inject(factory: GitHeaderViewModel.Factory)
     fun inject(factory: AboutHeaderViewModel.Factory)
+    fun inject(factory: VersionHistoryViewModel.Factory)
 
     @Component.Factory
     interface Factory {
         fun create(
             coreApi: CoreApi,
+            editorApi: EditorApi,
             navigationApi: NavigationApi,
             terminalApi: TerminalApi,
         ): SettingsComponent
@@ -68,6 +77,7 @@ internal interface SettingsComponent {
         fun buildOrGet(context: Context): SettingsComponent {
             return component ?: DaggerSettingsComponent.factory().create(
                 coreApi = context.provideCoreApi(),
+                editorApi = context.provideEditorApi(),
                 navigationApi = context.provideNavigationApi(),
                 terminalApi = context.provideTerminalApi(),
             ).also {
