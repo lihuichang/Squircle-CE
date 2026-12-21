@@ -29,6 +29,7 @@ internal interface DocumentRepository {
 
     suspend fun createDocument(position: Int): DocumentModel
     suspend fun openDocument(fileModel: FileModel, position: Int): DocumentModel
+    suspend fun fileIdentity(fileUri: String): String
     suspend fun loadDocument(document: DocumentModel): Content
     suspend fun saveDocument(
         document: DocumentModel,

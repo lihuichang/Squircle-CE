@@ -19,8 +19,12 @@ package com.blacksquircle.ui.feature.editor.data.repository
 import android.content.ContentResolver
 import android.content.Context
 import android.net.Uri
+import android.os.ParcelFileDescriptor
 import android.provider.DocumentsContract
+import android.system.Os
+import androidx.core.net.toUri
 import com.blacksquircle.ui.core.database.dao.document.DocumentDao
+import com.blacksquircle.ui.core.database.entity.document.DocumentEntity
 import com.blacksquircle.ui.core.extensions.PermissionException
 import com.blacksquircle.ui.core.extensions.isStorageAccessGranted
 import com.blacksquircle.ui.core.provider.coroutine.DispatcherProvider
@@ -28,6 +32,7 @@ import com.blacksquircle.ui.core.settings.SettingsManager
 import com.blacksquircle.ui.core.versions.VersionModel
 import com.blacksquircle.ui.core.versions.VersionOrigin
 import com.blacksquircle.ui.core.versions.VersionStore
+import com.blacksquircle.ui.feature.editor.data.extensions.FileIdentity
 import com.blacksquircle.ui.feature.editor.data.extensions.fileParamsForOpening
 import com.blacksquircle.ui.feature.editor.data.extensions.fileParamsForSaving
 import com.blacksquircle.ui.feature.editor.data.extensions.openUriAsContent
@@ -50,6 +55,7 @@ import com.blacksquircle.ui.filesystem.saf.SAFFilesystem
 import io.github.rosemoe.sora.text.Content
 import kotlinx.coroutines.withContext
 import java.util.UUID
+import java.util.concurrent.ConcurrentHashMap
 
 internal class DocumentRepositoryImpl(
     private val dispatcherProvider: DispatcherProvider,
@@ -60,6 +66,16 @@ internal class DocumentRepositoryImpl(
     private val filesystemFactory: FilesystemFactory,
     private val context: Context,
 ) : DocumentRepository {
+
+    private val identityCache = ConcurrentHashMap<String, String>()
+
+    /** Providers that are backed by a file on the device */
+    private val LOCAL_DOCUMENT_AUTHORITIES = setOf(
+        "com.android.externalstorage.documents",
+        "com.android.providers.downloads.documents",
+        "com.android.providers.media.documents",
+        "com.android.providers.media.module.documents",
+    )
 
     override suspend fun loadDocuments(): List<DocumentModel> {
         return withContext(dispatcherProvider.io()) {
@@ -92,9 +108,14 @@ internal class DocumentRepositoryImpl(
 
     override suspend fun openDocument(fileModel: FileModel, position: Int): DocumentModel {
         return withContext(dispatcherProvider.io()) {
+            // Different entry points may provide different uris for the same file
+            val identity = fileIdentity(fileModel.fileUri)
             val entity = documentDao.load(fileModel.fileUri)
+                ?: documentDao.loadAll().firstOrNull { documentEntity ->
+                    fileIdentity(documentEntity.fileUri) == identity
+                }
             if (entity != null) {
-                DocumentMapper.toModel(entity)
+                DocumentMapper.toModel(bindToDurableAccess(entity, fileModel))
             } else {
                 val document = DocumentModel(
                     uuid = UUID.randomUUID().toString(),
@@ -120,6 +141,89 @@ internal class DocumentRepositoryImpl(
                 document
             }
         }
+    }
+
+    override suspend fun fileIdentity(fileUri: String): String {
+        return withContext(dispatcherProvider.io()) {
+            identityCache.getOrPut(fileUri) {
+                resolveIdentity(fileUri)
+            }
+        }
+    }
+
+    /**
+     * Providers like Downloads or MediaDocuments don't expose a file path in their
+     * document ids, but the opened file descriptor points to the real file, so it
+     * allows matching the same file opened through a local path.
+     */
+    private fun resolveIdentity(fileUri: String): String {
+        val canonicalUri = FileIdentity.canonicalFileUri(fileUri)
+        if (!canonicalUri.startsWith("content://")) {
+            return canonicalUri
+        }
+        val uri = fileUri.toUri()
+        if (uri.scheme != ContentResolver.SCHEME_CONTENT || !canResolveRealPath(uri)) {
+            return canonicalUri
+        }
+        val realPath = resolveRealPath(uri) ?: return canonicalUri
+        return FileIdentity.canonicalFileUri("file://$realPath")
+    }
+
+    /**
+     * Cloud documents providers may download the file when it's opened, so the
+     * file descriptor is requested only for providers backed by a local file.
+     */
+    private fun canResolveRealPath(uri: Uri): Boolean {
+        val authority = uri.authority ?: return false
+        return authority in LOCAL_DOCUMENT_AUTHORITIES ||
+            !DocumentsContract.isDocumentUri(context, uri)
+    }
+
+    private fun resolveRealPath(uri: Uri): String? {
+        return try {
+            val descriptor = context.contentResolver.openFileDescriptor(uri, "r")
+                ?: return null
+            val fd = descriptor.detachFd()
+            val path = try {
+                Os.readlink("/proc/self/fd/$fd")
+            } finally {
+                ParcelFileDescriptor.adoptFd(fd).close()
+            }
+            path.removeSuffix(" (deleted)").takeIf { it.startsWith('/') }
+        } catch (e: Exception) {
+            null
+        }
+    }
+
+    /**
+     * The identity match may point to a document opened through a less durable way,
+     * e.g. a temporary content uri permission. When the file is opened through a local
+     * path now, rebind the record so that it doesn't keep an unusable uri.
+     */
+    private suspend fun bindToDurableAccess(
+        entity: DocumentEntity,
+        fileModel: FileModel,
+    ): DocumentEntity {
+        val canRebind = fileModel.filesystemUuid == LocalFilesystem.LOCAL_UUID &&
+            entity.filesystemUuid != LocalFilesystem.LOCAL_UUID &&
+            fileModel.fileUri != entity.fileUri &&
+            context.isStorageAccessGranted()
+        if (!canRebind) {
+            return entity
+        }
+        val updated = entity.copy(
+            fileUri = fileModel.fileUri,
+            filesystemUuid = fileModel.filesystemUuid,
+        )
+        documentDao.update(updated)
+        versionStore.migrate(
+            oldFilesystemUuid = entity.filesystemUuid,
+            oldFileUri = entity.fileUri,
+            newFilesystemUuid = updated.filesystemUuid,
+            newFileUri = updated.fileUri,
+            newDisplayName = updated.displayName,
+        )
+        return updated
     }
 
     override suspend fun loadDocument(document: DocumentModel): Content {
@@ -196,8 +300,23 @@ internal class DocumentRepositoryImpl(
 
     override suspend fun updateDocument(document: DocumentModel) {
         withContext(dispatcherProvider.io()) {
+            val stored = documentDao.loadAll().firstOrNull { it.uuid == document.uuid }
             val documentEntity = DocumentMapper.toEntity(document)
             documentDao.update(documentEntity)
+            val versionKeyChanged = stored != null && (
+                stored.filesystemUuid != document.filesystemUuid ||
+                    stored.fileUri != document.fileUri
+            )
+            if (versionKeyChanged) {
+                /** Rename and save-as change the file key, so the history follows the file */
+                versionStore.migrate(
+                    oldFilesystemUuid = stored.filesystemUuid,
+                    oldFileUri = stored.fileUri,
+                    newFilesystemUuid = document.filesystemUuid,
+                    newFileUri = document.fileUri,
+                    newDisplayName = document.displayName,
+                )
+            }
         }
     }
 
@@ -230,6 +349,7 @@ internal class DocumentRepositoryImpl(
         withContext(dispatcherProvider.io()) {
             documentDao.closeDocument(document.uuid, document.position)
             cacheManager.delete(document)
+            identityCache.remove(document.fileUri)
         }
     }
 

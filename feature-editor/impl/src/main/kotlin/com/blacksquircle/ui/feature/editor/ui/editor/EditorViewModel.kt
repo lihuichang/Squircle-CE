@@ -38,6 +38,7 @@ import com.blacksquircle.ui.feature.editor.api.navigation.ForceSyntaxRoute
 import com.blacksquircle.ui.feature.editor.api.navigation.GoToLineRoute
 import com.blacksquircle.ui.feature.editor.api.navigation.InsertColorRoute
 import com.blacksquircle.ui.feature.editor.api.versions.LineDiff
+import com.blacksquircle.ui.feature.editor.data.extensions.FileIdentity
 import com.blacksquircle.ui.feature.editor.domain.interactor.LanguageInteractor
 import com.blacksquircle.ui.feature.editor.domain.model.DocumentModel
 import com.blacksquircle.ui.feature.editor.domain.repository.DocumentRepository
@@ -80,7 +81,6 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import timber.log.Timber
-import java.io.File
 import javax.inject.Inject
 import javax.inject.Provider
 import com.blacksquircle.ui.ds.R as UiR
@@ -876,15 +876,25 @@ internal class EditorViewModel @Inject constructor(
     }
 
     fun onPreviousMatchClicked() {
+        if (selectedPosition !in documents.indices) {
+            return
+        }
+        val searchState = documents[selectedPosition].searchState ?: return
+
         viewModelScope.launch {
-            val command = EditorCommand.PreviousMatch
+            val command = EditorCommand.PreviousMatch(searchState)
             _viewEvent.send(EditorViewEvent.Command(command))
         }
     }
 
     fun onNextMatchClicked() {
+        if (selectedPosition !in documents.indices) {
+            return
+        }
+        val searchState = documents[selectedPosition].searchState ?: return
+
         viewModelScope.launch {
-            val command = EditorCommand.NextMatch
+            val command = EditorCommand.NextMatch(searchState)
             _viewEvent.send(EditorViewEvent.Command(command))
         }
     }
@@ -896,7 +906,7 @@ internal class EditorViewModel @Inject constructor(
         val searchState = documents[selectedPosition].searchState ?: return
 
         viewModelScope.launch {
-            val command = EditorCommand.Replace(searchState.replaceText)
+            val command = EditorCommand.Replace(searchState)
             _viewEvent.send(EditorViewEvent.Command(command))
         }
     }
@@ -908,7 +918,7 @@ internal class EditorViewModel @Inject constructor(
         val searchState = documents[selectedPosition].searchState ?: return
 
         viewModelScope.launch {
-            val command = EditorCommand.ReplaceAll(searchState.replaceText)
+            val command = EditorCommand.ReplaceAll(searchState)
             _viewEvent.send(EditorViewEvent.Command(command))
         }
     }
@@ -1396,12 +1406,14 @@ internal class EditorViewModel @Inject constructor(
         viewModelScope.launch {
             try {
                 val document = documentRepository.openExternal(fileUri, documents.size, grantFlags)
-                val existingIndex = documents.indexOf { it.document.fileUri == document.fileUri }
+                val existingIndex = documents.indexOf { it.document.uuid == document.uuid }
                 if (existingIndex != -1) {
+                    documents = documents.withDocumentMetadata(existingIndex, document)
                     val existingState = documents[existingIndex]
                     selectedPosition = existingIndex
                     _viewState.update {
                         it.copy(
+                            documents = documents,
                             selectedDocument = existingIndex,
                             isLoading = existingState.content == null,
                         )
@@ -1438,14 +1450,10 @@ internal class EditorViewModel @Inject constructor(
     private fun onFileRenamed(fileModel: FileModel, newName: String) {
         viewModelScope.launch {
             try {
-                val existingIndex = documents.indexOf { it.document.fileUri == fileModel.fileUri }
+                val existingIndex = documents.indexOfFile(fileModel.fileUri)
                 if (existingIndex != -1) {
                     val documentState = documents[existingIndex]
-                    val document = documentState.document.copy(
-                        displayName = newName,
-                        fileUri = documentState.document.fileUri
-                            .substringBeforeLast(File.separator) + File.separator + newName
-                    )
+                    val document = documentState.document.renamed(fileModel, newName)
 
                     documentRepository.updateDocument(document)
 
@@ -1470,10 +1478,30 @@ internal class EditorViewModel @Inject constructor(
         }
     }
 
+    /**
+     * Opaque document ids (like `msf:123`) can't be derived from a file name, so the
+     * document is rebound to the location provided by the rename event instead.
+     */
+    private fun DocumentModel.renamed(fileModel: FileModel, newName: String): DocumentModel {
+        val rebuiltUri = FileIdentity.renamedFileUri(fileUri, newName)
+        if (rebuiltUri != fileUri) {
+            return copy(displayName = newName, fileUri = rebuiltUri)
+        }
+        val renamedUri = FileIdentity.renamedFileUri(fileModel.fileUri, newName)
+        if (renamedUri == fileModel.fileUri) {
+            return copy(displayName = newName)
+        }
+        return copy(
+            displayName = newName,
+            fileUri = renamedUri,
+            filesystemUuid = fileModel.filesystemUuid,
+        )
+    }
+
     private fun onFileDeleted(fileModel: FileModel) {
         viewModelScope.launch {
             try {
-                val existingIndex = documents.indexOf { it.document.fileUri == fileModel.fileUri }
+                val existingIndex = documents.indexOfFile(fileModel.fileUri)
                 if (existingIndex != -1) {
                     val documentState = documents[existingIndex]
                     onCloseClicked(documentState.document, fromUser = false)
@@ -1490,7 +1518,7 @@ internal class EditorViewModel @Inject constructor(
     private fun onVersionRestored(fileUri: String) {
         viewModelScope.launch {
             try {
-                val index = documents.indexOfFirst { it.document.fileUri == fileUri }
+                val index = documents.indexOfFile(fileUri)
                 if (index == -1) {
                     return@launch
                 }
@@ -1545,7 +1573,11 @@ internal class EditorViewModel @Inject constructor(
         currentJob = viewModelScope.launch {
             try {
                 /** Check if [document] is already added to tabs */
-                val existingIndex = documents.indexOf { it.document.fileUri == document.fileUri }
+                val existingIndex = documents.indexOf { it.document.uuid == document.uuid }
+                if (existingIndex != -1) {
+                    /** The stored uri may change after rebinding, so refresh the metadata */
+                    documents = documents.withDocumentMetadata(existingIndex, document)
+                }
                 val isLoaded = existingIndex != -1 &&
                     existingIndex == selectedPosition &&
                     documents[existingIndex].content != null
@@ -1631,6 +1663,12 @@ internal class EditorViewModel @Inject constructor(
                         selectedDocument = selectedPosition,
                         isLoading = false,
                     )
+                }
+
+                // The editor view is recreated on tab switch, so restore the search query
+                val searchState = documents.getOrNull(selectedPosition)?.searchState
+                if (searchState != null && searchState.findText.isNotEmpty()) {
+                    _viewEvent.send(EditorViewEvent.Command(EditorCommand.Find(searchState)))
                 }
             } catch (e: CancellationException) {
                 throw e
@@ -1740,6 +1778,40 @@ internal class EditorViewModel @Inject constructor(
     ): List<DocumentState> = mapIndexed { index, state ->
         if (index == selectedPosition) {
             predicate(state)
+        } else {
+            state
+        }
+    }
+
+    /**
+     * Files opened through different entry points may be stored with different uris,
+     * so the exact match is followed by the identity-based one.
+     */
+    private suspend fun List<DocumentState>.indexOfFile(fileUri: String): Int {
+        val identity = documentRepository.fileIdentity(fileUri)
+        return indexOf {
+            it.document.fileUri == fileUri ||
+                documentRepository.fileIdentity(it.document.fileUri) == identity
+        }
+    }
+
+    /**
+     * The repository may rebind an existing document to another uri, so the tab
+     * has to pick up the new metadata without losing the edited state.
+     */
+    private fun List<DocumentState>.withDocumentMetadata(
+        index: Int,
+        document: DocumentModel,
+    ): List<DocumentState> = mapIndexed { stateIndex, state ->
+        if (stateIndex == index) {
+            state.copy(
+                document = state.document.copy(
+                    fileUri = document.fileUri,
+                    filesystemUuid = document.filesystemUuid,
+                    displayName = document.displayName,
+                    gitRepository = document.gitRepository,
+                ),
+            )
         } else {
             state
         }

@@ -27,6 +27,7 @@ import androidx.compose.ui.viewinterop.AndroidView
 import com.blacksquircle.ui.feature.editor.ui.editor.model.EditorCommand
 import com.blacksquircle.ui.feature.editor.ui.editor.model.EditorController
 import com.blacksquircle.ui.feature.editor.ui.editor.model.EditorSettings
+import com.blacksquircle.ui.feature.editor.ui.editor.model.SearchState
 import com.blacksquircle.ui.feature.editor.ui.editor.view.CodeEditor
 import com.blacksquircle.ui.feature.editor.ui.editor.view.SquircleScheme
 import com.blacksquircle.ui.feature.editor.ui.editor.view.createFromRegistry
@@ -144,35 +145,18 @@ internal fun CodeEditor(
                 }
 
                 is EditorCommand.Find -> {
-                    try {
-                        val type = when {
-                            command.searchState.regex -> SearchOptions.TYPE_REGULAR_EXPRESSION
-                            command.searchState.wordsOnly -> SearchOptions.TYPE_WHOLE_WORD
-                            else -> SearchOptions.TYPE_NORMAL
-                        }
-                        val searchOptions = SearchOptions(
-                            /* type = */ type,
-                            /* caseInsensitive = */ !command.searchState.matchCase,
-                            /* regexBackrefGrammar = */ RegexBackrefGrammar.DEFAULT,
-                        )
-                        val findText = command.searchState.findText
-                        if (findText.isNotEmpty()) {
-                            view.searcher.search(findText, searchOptions)
-                        } else {
-                            view.searcher.stopSearch()
-                        }
-                    } catch (e: Exception) {
-                        // ignored
-                    }
+                    view.applySearch(command.searchState)
                 }
                 is EditorCommand.Replace -> {
+                    view.ensureSearch(command.searchState)
                     if (view.searcher.hasQuery()) {
-                        view.searcher.replaceCurrentMatch(command.replacement)
+                        view.searcher.replaceCurrentMatch(command.searchState.replaceText)
                     }
                 }
                 is EditorCommand.ReplaceAll -> {
+                    view.ensureSearch(command.searchState)
                     if (view.searcher.hasQuery()) {
-                        view.searcher.replaceAll(command.replacement)
+                        view.searcher.replaceAll(command.searchState.replaceText)
                     }
                 }
                 is EditorCommand.GoToLine -> {
@@ -180,11 +164,13 @@ internal fun CodeEditor(
                     view.setSelection(lineNumber, 0)
                 }
                 is EditorCommand.PreviousMatch -> {
+                    view.ensureSearch(command.searchState)
                     if (view.searcher.hasQuery()) {
                         view.searcher.gotoPrevious()
                     }
                 }
                 is EditorCommand.NextMatch -> {
+                    view.ensureSearch(command.searchState)
                     if (view.searcher.hasQuery()) {
                         view.searcher.gotoNext()
                     }
@@ -197,4 +183,41 @@ internal fun CodeEditor(
             }
         }
     }
+}
+
+private fun CodeEditor.applySearch(searchState: SearchState) {
+    try {
+        val findText = searchState.findText
+        if (findText.isNotEmpty()) {
+            searcher.search(findText, searchState.toSearchOptions())
+        } else {
+            searcher.stopSearch()
+        }
+    } catch (e: Exception) {
+        // ignored
+    }
+}
+
+/**
+ * The editor view is recreated when switching between tabs, while the search state
+ * is kept by the view model. Restore the query before using it, so that the match
+ * navigation and replacement don't silently do nothing.
+ */
+private fun CodeEditor.ensureSearch(searchState: SearchState) {
+    if (!searcher.hasQuery() && searchState.findText.isNotEmpty()) {
+        applySearch(searchState)
+    }
+}
+
+private fun SearchState.toSearchOptions(): SearchOptions {
+    val type = when {
+        regex -> SearchOptions.TYPE_REGULAR_EXPRESSION
+        wordsOnly -> SearchOptions.TYPE_WHOLE_WORD
+        else -> SearchOptions.TYPE_NORMAL
+    }
+    return SearchOptions(
+        /* type = */ type,
+        /* caseInsensitive = */ !matchCase,
+        /* regexBackrefGrammar = */ RegexBackrefGrammar.DEFAULT,
+    )
 }

@@ -25,6 +25,7 @@ import com.blacksquircle.ui.core.settings.SettingsManager
 import com.blacksquircle.ui.core.versions.VersionStore
 import com.blacksquircle.ui.feature.editor.createDocument
 import com.blacksquircle.ui.feature.editor.createDocumentEntity
+import com.blacksquircle.ui.feature.editor.data.extensions.FileIdentity
 import com.blacksquircle.ui.feature.editor.data.manager.CacheManager
 import com.blacksquircle.ui.feature.editor.data.model.LanguageScope
 import com.blacksquircle.ui.feature.editor.data.repository.DocumentRepositoryImpl
@@ -32,6 +33,7 @@ import com.blacksquircle.ui.feature.explorer.api.factory.FilesystemFactory
 import com.blacksquircle.ui.filesystem.base.Filesystem
 import com.blacksquircle.ui.filesystem.base.model.FileModel
 import com.blacksquircle.ui.filesystem.base.model.LineBreak
+import com.blacksquircle.ui.filesystem.local.LocalFilesystem
 import com.blacksquircle.ui.filesystem.saf.SAFFilesystem
 import com.blacksquircle.ui.test.provider.TestDispatcherProvider
 import io.github.rosemoe.sora.text.Content
@@ -43,6 +45,7 @@ import io.mockk.mockkStatic
 import io.mockk.verify
 import junit.framework.TestCase.assertEquals
 import kotlinx.coroutines.test.runTest
+import org.junit.After
 import org.junit.Before
 import org.junit.Test
 
@@ -70,11 +73,168 @@ class DocumentRepositoryImplTest {
 
     @Before
     fun setup() {
+        FileIdentity.externalStorageRootOverride = "/storage/emulated/0"
+
         coEvery { filesystemFactory.create(any()) } returns filesystem
 
         every { settingsManager.encodingForOpening } returns Charsets.UTF_8.name()
         every { settingsManager.encodingForSaving } returns Charsets.UTF_8.name()
         every { settingsManager.lineBreakForSaving } returns LineBreak.LF.value
+    }
+
+    @After
+    fun tearDown() {
+        FileIdentity.externalStorageRootOverride = null
+    }
+
+    @Test
+    fun `When the same file is opened with another uri Then reuse existing document`() = runTest {
+        // Given
+        val documentEntity = createDocumentEntity("12345", "Documents/a.txt")
+        coEvery { documentDao.load(any()) } returns null
+        coEvery { documentDao.loadAll() } returns listOf(documentEntity)
+
+        val fileModel = FileModel(
+            fileUri = "content://com.android.externalstorage.documents/tree" +
+                "/primary%3ADocuments/document/primary%3ADocuments%2Fa.txt",
+            filesystemUuid = SAFFilesystem.SAF_UUID,
+            name = "a.txt",
+        )
+
+        // When
+        val document = documentRepository.openDocument(fileModel, position = 1)
+
+        // Then
+        assertEquals(documentEntity.uuid, document.uuid)
+        coVerify(exactly = 0) { documentDao.insert(any()) }
+    }
+
+    @Test
+    fun `When uri points to another file Then create new document`() = runTest {
+        // Given
+        val documentEntity = createDocumentEntity("12345", "Documents/a.txt")
+        coEvery { documentDao.load(any()) } returns null
+        coEvery { documentDao.loadAll() } returns listOf(documentEntity)
+
+        val fileModel = FileModel(
+            fileUri = "file:///storage/emulated/0/Documents/b.txt",
+            filesystemUuid = LocalFilesystem.LOCAL_UUID,
+            name = "b.txt",
+        )
+
+        // When
+        val document = documentRepository.openDocument(fileModel, position = 1)
+
+        // Then
+        assertEquals(fileModel.fileUri, document.fileUri)
+        coVerify(exactly = 1) { documentDao.insert(any()) }
+    }
+
+    @Test
+    fun `When document uri is updated Then migrate versions`() = runTest {
+        // Given
+        val documentEntity = createDocumentEntity("12345", "Documents/a.txt")
+        coEvery { documentDao.loadAll() } returns listOf(documentEntity)
+
+        val document = createDocument(uuid = documentEntity.uuid, fileName = "Documents/b.txt")
+
+        // When
+        documentRepository.updateDocument(document)
+
+        // Then
+        coVerify(exactly = 1) {
+            versionStore.migrate(
+                documentEntity.filesystemUuid,
+                documentEntity.fileUri,
+                document.filesystemUuid,
+                document.fileUri,
+                document.displayName,
+            )
+        }
+    }
+
+    @Test
+    fun `When document uri is not changed Then keep versions`() = runTest {
+        // Given
+        val documentEntity = createDocumentEntity("12345", "Documents/a.txt")
+        coEvery { documentDao.loadAll() } returns listOf(documentEntity)
+
+        val document = createDocument(uuid = documentEntity.uuid, fileName = "Documents/a.txt")
+
+        // When
+        documentRepository.updateDocument(document)
+
+        // Then
+        coVerify(exactly = 0) {
+            versionStore.migrate(any(), any(), any(), any(), any())
+        }
+    }
+
+    @Test
+    fun `When file is opened locally after a content uri Then rebind the document`() = runTest {
+        // Given
+        val documentEntity = createDocumentEntity("12345", "Documents/a.txt").copy(
+            fileUri = "content://com.android.externalstorage.documents" +
+                "/document/primary%3ADocuments%2Fa.txt",
+            filesystemUuid = SAFFilesystem.SAF_UUID,
+        )
+        coEvery { documentDao.load(any()) } returns null
+        coEvery { documentDao.loadAll() } returns listOf(documentEntity)
+
+        mockkStatic(Context::isStorageAccessGranted)
+        every { context.isStorageAccessGranted() } returns true
+
+        val fileModel = FileModel(
+            fileUri = "file:///storage/emulated/0/Documents/a.txt",
+            filesystemUuid = LocalFilesystem.LOCAL_UUID,
+            name = "a.txt",
+        )
+
+        // When
+        val document = documentRepository.openDocument(fileModel, position = 0)
+
+        // Then
+        assertEquals(LocalFilesystem.LOCAL_UUID, document.filesystemUuid)
+        assertEquals(fileModel.fileUri, document.fileUri)
+        coVerify(exactly = 1) { documentDao.update(any()) }
+        coVerify(exactly = 1) {
+            versionStore.migrate(
+                documentEntity.filesystemUuid,
+                documentEntity.fileUri,
+                LocalFilesystem.LOCAL_UUID,
+                fileModel.fileUri,
+                documentEntity.displayName,
+            )
+        }
+    }
+
+    @Test
+    fun `When storage access is not granted Then keep the existing document`() = runTest {
+        // Given
+        val documentEntity = createDocumentEntity("12345", "Documents/a.txt").copy(
+            fileUri = "content://com.android.externalstorage.documents" +
+                "/document/primary%3ADocuments%2Fa.txt",
+            filesystemUuid = SAFFilesystem.SAF_UUID,
+        )
+        coEvery { documentDao.load(any()) } returns null
+        coEvery { documentDao.loadAll() } returns listOf(documentEntity)
+
+        mockkStatic(Context::isStorageAccessGranted)
+        every { context.isStorageAccessGranted() } returns false
+
+        val fileModel = FileModel(
+            fileUri = "file:///storage/emulated/0/Documents/a.txt",
+            filesystemUuid = LocalFilesystem.LOCAL_UUID,
+            name = "a.txt",
+        )
+
+        // When
+        val document = documentRepository.openDocument(fileModel, position = 0)
+
+        // Then
+        assertEquals(SAFFilesystem.SAF_UUID, document.filesystemUuid)
+        assertEquals(documentEntity.fileUri, document.fileUri)
+        coVerify(exactly = 0) { documentDao.update(any()) }
     }
 
     @Test

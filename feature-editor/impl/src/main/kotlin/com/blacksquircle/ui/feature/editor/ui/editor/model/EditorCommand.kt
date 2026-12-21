@@ -37,10 +37,10 @@ internal sealed class EditorCommand {
     data object IndentOrTab : EditorCommand()
 
     data class Find(val searchState: SearchState) : EditorCommand()
-    data class Replace(val replacement: String) : EditorCommand()
-    data class ReplaceAll(val replacement: String) : EditorCommand()
+    data class Replace(val searchState: SearchState) : EditorCommand()
+    data class ReplaceAll(val searchState: SearchState) : EditorCommand()
     data class GoToLine(val line: Int) : EditorCommand()
-    data object PreviousMatch : EditorCommand()
-    data object NextMatch : EditorCommand()
+    data class PreviousMatch(val searchState: SearchState) : EditorCommand()
+    data class NextMatch(val searchState: SearchState) : EditorCommand()
     data object StopSearch : EditorCommand()
 }

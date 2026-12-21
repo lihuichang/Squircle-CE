@@ -35,11 +35,11 @@ import com.blacksquircle.ui.feature.terminal.api.interactor.TerminalInteractor
 import com.blacksquircle.ui.navigation.api.Navigator
 import com.blacksquircle.ui.test.rule.MainDispatcherRule
 import com.blacksquircle.ui.test.rule.TimberConsoleRule
+import io.github.rosemoe.sora.text.Content
 import io.mockk.coEvery
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.mockkObject
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runTest
@@ -277,11 +277,19 @@ class FindReplaceTest {
         val viewModel = createViewModel()
 
         // When
+        viewModel.onToggleFindClicked()
+        viewModel.onFindTextChanged("function")
         viewModel.onPreviousMatchClicked()
 
         // Then
-        val command = EditorViewEvent.Command(EditorCommand.PreviousMatch)
-        assertEquals(command, viewModel.viewEvent.first())
+        val searchState = SearchState(findText = "function")
+        val viewEvents = mutableListOf<ViewEvent>()
+        backgroundScope.launch(mainDispatcherRule.testDispatcher) {
+            viewModel.viewEvent.toList(viewEvents)
+        }
+
+        val command = EditorViewEvent.Command(EditorCommand.PreviousMatch(searchState))
+        assertTrue(command in viewEvents)
     }
 
     @Test
@@ -290,43 +298,108 @@ class FindReplaceTest {
         val viewModel = createViewModel()
 
         // When
+        viewModel.onToggleFindClicked()
+        viewModel.onFindTextChanged("function")
         viewModel.onNextMatchClicked()
 
         // Then
-        val command = EditorViewEvent.Command(EditorCommand.NextMatch)
-        assertEquals(command, viewModel.viewEvent.first())
+        val searchState = SearchState(findText = "function")
+        val viewEvents = mutableListOf<ViewEvent>()
+        backgroundScope.launch(mainDispatcherRule.testDispatcher) {
+            viewModel.viewEvent.toList(viewEvents)
+        }
+
+        val command = EditorViewEvent.Command(EditorCommand.NextMatch(searchState))
+        assertTrue(command in viewEvents)
     }
 
     @Test
     fun `When replace match clicked Then send replace match command`() = runTest {
         // Given
         val viewModel = createViewModel()
-        val replacement = "replace"
 
         // When
         viewModel.onToggleReplaceClicked()
-        viewModel.onReplaceTextChanged(replacement)
+        viewModel.onReplaceTextChanged("replace")
         viewModel.onReplaceMatchClicked()
 
         // Then
-        val command = EditorViewEvent.Command(EditorCommand.Replace(replacement))
-        assertEquals(command, viewModel.viewEvent.first())
+        val searchState = SearchState(replaceText = "replace", replaceShown = true)
+        val viewEvents = mutableListOf<ViewEvent>()
+        backgroundScope.launch(mainDispatcherRule.testDispatcher) {
+            viewModel.viewEvent.toList(viewEvents)
+        }
+
+        val command = EditorViewEvent.Command(EditorCommand.Replace(searchState))
+        assertTrue(command in viewEvents)
     }
 
     @Test
     fun `When replace all clicked Then send replace all command`() = runTest {
         // Given
         val viewModel = createViewModel()
-        val replacement = "replace"
 
         // When
         viewModel.onToggleReplaceClicked()
-        viewModel.onReplaceTextChanged(replacement)
+        viewModel.onReplaceTextChanged("replace")
         viewModel.onReplaceAllClicked()
 
         // Then
-        val command = EditorViewEvent.Command(EditorCommand.ReplaceAll(replacement))
-        assertEquals(command, viewModel.viewEvent.first())
+        val searchState = SearchState(replaceText = "replace", replaceShown = true)
+        val viewEvents = mutableListOf<ViewEvent>()
+        backgroundScope.launch(mainDispatcherRule.testDispatcher) {
+            viewModel.viewEvent.toList(viewEvents)
+        }
+
+        val command = EditorViewEvent.Command(EditorCommand.ReplaceAll(searchState))
+        assertTrue(command in viewEvents)
+    }
+
+    @Test
+    fun `When document is opened again with another uri Then keep single tab`() = runTest {
+        // Given
+        val viewModel = createViewModel()
+        val rebound = createDocument(uuid = "1", fileName = "rebound.txt")
+        coEvery { documentRepository.openExternal(any(), any(), any()) } returns rebound
+
+        // When
+        viewModel.onFileOpened(mockk(relaxed = true), grantFlags = 0)
+
+        // Then
+        val documents = viewModel.viewState.value.documents
+        assertEquals(1, documents.size)
+        assertEquals(rebound.fileUri, documents.single().document.fileUri)
+    }
+
+    @Test
+    fun `When document is selected again Then restore active search`() = runTest {
+        // Given
+        val documentList = listOf(
+            createDocument(uuid = "1", fileName = "first.txt", position = 0),
+            createDocument(uuid = "2", fileName = "second.txt", position = 1),
+        )
+        every { settingsManager.selectedUuid } returns "2"
+        coEvery { documentRepository.loadDocuments() } returns documentList
+        coEvery { documentRepository.loadDocument(any()) } returns Content()
+
+        val viewModel = createViewModel()
+
+        viewModel.onToggleFindClicked()
+        viewModel.onFindTextChanged("function")
+        val searchState = viewModel.viewState.value.currentDocument?.searchState
+
+        // When
+        viewModel.onDocumentClicked(documentList[0])
+        viewModel.onDocumentClicked(documentList[1])
+
+        // Then
+        val viewEvents = mutableListOf<ViewEvent>()
+        backgroundScope.launch(mainDispatcherRule.testDispatcher) {
+            viewModel.viewEvent.toList(viewEvents)
+        }
+
+        val command = EditorViewEvent.Command(EditorCommand.Find(searchState!!))
+        assertTrue(command in viewEvents)
     }
 
     private fun createViewModel(): EditorViewModel {
