@@ -26,4 +26,21 @@
     <string name="common_grant_access">授予訪問權限</string>
     <string name="common_access_denied_dialog_title">沒有存儲空間訪問權限</string>
     <string name="common_access_denied_dialog_message">為了能正常編寫程式，必須授予存儲權限</string>
+
+    <string name="relative_time_now">剛剛</string>
+    <plurals name="relative_time_minutes">
+        <item quantity="other">%1$d 分鐘前</item>
+    </plurals>
+    <plurals name="relative_time_hours">
+        <item quantity="other">%1$d 小時前</item>
+    </plurals>
+    <plurals name="relative_time_days">
+        <item quantity="other">%1$d 天前</item>
+    </plurals>
+    <plurals name="relative_time_months">
+        <item quantity="other">%1$d 個月前</item>
+    </plurals>
+    <plurals name="relative_time_years">
+        <item quantity="other">%1$d 年前</item>
+    </plurals>
 </resources>

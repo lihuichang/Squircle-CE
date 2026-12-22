@@ -1,4 +1,4 @@
-﻿/*
+/*
  * Copyright Squircle CE contributors.
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
@@ -14,10 +14,10 @@
  * limitations under the License.
  */
 
-package com.blacksquircle.ui.core.versions
+package com.blacksquircle.ui.core.history
 
-import com.blacksquircle.ui.core.database.dao.version.FileVersionDao
-import com.blacksquircle.ui.core.database.entity.version.FileVersionEntity
+import com.blacksquircle.ui.core.database.dao.history.FileHistoryDao
+import com.blacksquircle.ui.core.database.entity.history.FileHistoryEntity
 import com.blacksquircle.ui.core.provider.coroutine.DispatcherProvider
 import com.blacksquircle.ui.core.settings.SettingsManager
 import io.mockk.every
@@ -34,7 +34,7 @@ import org.junit.Test
 import java.io.File
 import java.nio.file.Files
 
-class VersionStoreTest {
+class FileHistoryStoreTest {
 
     private val dispatcherProvider = object : DispatcherProvider {
         override fun io() = Dispatchers.Unconfined
@@ -43,21 +43,21 @@ class VersionStoreTest {
     }
 
     private lateinit var directory: File
-    private lateinit var versionDao: FakeFileVersionDao
-    private lateinit var versionStore: VersionStore
+    private lateinit var historyDao: FakeFileHistoryDao
+    private lateinit var fileHistoryStore: FileHistoryStore
 
     @Before
     fun setup() {
-        directory = Files.createTempDirectory("versions").toFile()
-        versionDao = FakeFileVersionDao()
+        directory = Files.createTempDirectory("file_history").toFile()
+        historyDao = FakeFileHistoryDao()
         val settingsManager = mockk<SettingsManager>(relaxed = true)
-        every { settingsManager.versionMaxCount } returns MAX_VERSIONS
-        every { settingsManager.versionMaxTotalSizeMb } returns 100
-        every { settingsManager.versionMaxFileSizeMb } returns 2
-        every { settingsManager.versionAutosaveIntervalMin } returns 5
-        versionStore = VersionStore(
+        every { settingsManager.fileHistoryMaxCount } returns MAX_ENTRIES
+        every { settingsManager.fileHistoryMaxTotalSizeMb } returns 100
+        every { settingsManager.fileHistoryMaxFileSizeMb } returns 2
+        every { settingsManager.fileHistoryAutosaveIntervalMin } returns 5
+        fileHistoryStore = FileHistoryStore(
             directory = directory,
-            fileVersionDao = versionDao,
+            fileHistoryDao = historyDao,
             dispatcherProvider = dispatcherProvider,
             settingsManager = settingsManager,
         )
@@ -69,99 +69,125 @@ class VersionStoreTest {
     }
 
     @Test
-    fun `When capturing same content Then keep a single version`() = runBlocking {
-        val first = versionStore.capture(
+    fun `When capturing same content Then keep a single entry`() = runBlocking {
+        val first = fileHistoryStore.capture(
             filesystemUuid = "local",
             fileUri = "file:///storage/emulated/0/Test.kt",
             displayName = "Test.kt",
             text = "hello",
-            origin = VersionOrigin.SAVE,
+            origin = FileHistoryOrigin.SAVE,
         )
-        val second = versionStore.capture(
+        val second = fileHistoryStore.capture(
             filesystemUuid = "local",
             fileUri = "file:///storage/emulated/0/Test.kt",
             displayName = "Test.kt",
             text = "hello",
-            origin = VersionOrigin.SAVE,
+            origin = FileHistoryOrigin.SAVE,
         )
 
         assertNotNull(first)
         assertNull(second)
-        assertEquals(1, versionDao.entities.size)
+        assertEquals(1, historyDao.entities.size)
         assertTrue(File(directory, first!!.storageName).exists())
     }
 
     @Test
-    fun `When capturing more versions than the limit Then drop the oldest`() = runBlocking {
-        repeat(MAX_VERSIONS + 1) { index ->
-            versionStore.capture(
+    fun `When capturing more entries than the limit Then drop the oldest`() = runBlocking {
+        repeat(MAX_ENTRIES + 1) { index ->
+            fileHistoryStore.capture(
                 filesystemUuid = "local",
                 fileUri = "file:///storage/emulated/0/Test.kt",
                 displayName = "Test.kt",
                 text = "content $index",
-                origin = VersionOrigin.SAVE,
+                origin = FileHistoryOrigin.SAVE,
             )
         }
 
-        assertEquals(MAX_VERSIONS, versionDao.entities.size)
+        assertEquals(MAX_ENTRIES, historyDao.entities.size)
     }
 
     @Test
-    fun `When pinning a version Then keep it during pruning`() = runBlocking {
-        val pinned = versionStore.capture(
+    fun `When pinning an entry Then keep it during pruning`() = runBlocking {
+        val pinned = fileHistoryStore.capture(
             filesystemUuid = "local",
             fileUri = "file:///storage/emulated/0/Test.kt",
             displayName = "Test.kt",
             text = "pinned content",
-            origin = VersionOrigin.SAVE,
+            origin = FileHistoryOrigin.SAVE,
         )
         assertNotNull(pinned)
-        versionStore.setPinned(pinned!!, true)
+        fileHistoryStore.setPinned(pinned!!, true)
 
-        repeat(MAX_VERSIONS + 5) { index ->
-            versionStore.capture(
+        repeat(MAX_ENTRIES + 5) { index ->
+            fileHistoryStore.capture(
                 filesystemUuid = "local",
                 fileUri = "file:///storage/emulated/0/Test.kt",
                 displayName = "Test.kt",
                 text = "other content $index",
-                origin = VersionOrigin.SAVE,
+                origin = FileHistoryOrigin.SAVE,
             )
         }
 
-        assertEquals(MAX_VERSIONS + 1, versionDao.entities.size)
-        assertTrue(versionDao.entities.any { it.id == pinned.id && it.pinned })
+        assertEquals(MAX_ENTRIES + 1, historyDao.entities.size)
+        assertTrue(historyDao.entities.any { it.id == pinned.id && it.pinned })
+    }
+
+    @Test
+    fun `When clearing unchanged files Then keep files with several entries`() = runBlocking {
+        fileHistoryStore.capture(
+            filesystemUuid = "local",
+            fileUri = "file:///storage/emulated/0/Opened.kt",
+            displayName = "Opened.kt",
+            text = "opened only",
+            origin = FileHistoryOrigin.OPEN,
+        )
+        repeat(2) { index ->
+            fileHistoryStore.capture(
+                filesystemUuid = "local",
+                fileUri = "file:///storage/emulated/0/Edited.kt",
+                displayName = "Edited.kt",
+                text = "edited content $index",
+                origin = FileHistoryOrigin.SAVE,
+            )
+        }
+
+        val removed = fileHistoryStore.deleteUnchangedGroups()
+
+        assertEquals(1, removed)
+        assertEquals(2, historyDao.entities.size)
+        assertTrue(historyDao.entities.all { it.displayName == "Edited.kt" })
     }
 
     companion object {
-        private const val MAX_VERSIONS = 20
+        private const val MAX_ENTRIES = 20
     }
 }
 
-private class FakeFileVersionDao : FileVersionDao {
+private class FakeFileHistoryDao : FileHistoryDao {
 
-    val entities = mutableListOf<FileVersionEntity>()
+    val entities = mutableListOf<FileHistoryEntity>()
     private var nextId = 1L
 
-    override suspend fun loadAll(fileKey: String): List<FileVersionEntity> {
+    override suspend fun loadAll(fileKey: String): List<FileHistoryEntity> {
         return entities.filter { it.fileKey == fileKey }
-            .sortedWith(compareByDescending<FileVersionEntity> { it.createdAt }.thenByDescending { it.id })
+            .sortedWith(compareByDescending<FileHistoryEntity> { it.createdAt }.thenByDescending { it.id })
     }
 
-    override suspend fun loadLatest(fileKey: String): FileVersionEntity? {
+    override suspend fun loadLatest(fileKey: String): FileHistoryEntity? {
         return loadAll(fileKey).firstOrNull()
     }
 
-    override suspend fun loadLatestAutosave(fileKey: String): FileVersionEntity? {
-        return loadAll(fileKey).firstOrNull { it.origin == VersionOrigin.AUTOSAVE.name }
+    override suspend fun loadLatestAutosave(fileKey: String): FileHistoryEntity? {
+        return loadAll(fileKey).firstOrNull { it.origin == FileHistoryOrigin.AUTOSAVE.name }
     }
 
-    override suspend fun load(id: Long): FileVersionEntity? {
+    override suspend fun load(id: Long): FileHistoryEntity? {
         return entities.firstOrNull { it.id == id }
     }
 
-    override suspend fun loadAllVersions(): List<FileVersionEntity> {
+    override suspend fun loadAllEntries(): List<FileHistoryEntity> {
         return entities.sortedWith(
-            compareBy<FileVersionEntity> { it.fileKey }
+            compareBy<FileHistoryEntity> { it.fileKey }
                 .thenByDescending { it.createdAt }
                 .thenByDescending { it.id }
         )
@@ -171,13 +197,20 @@ private class FakeFileVersionDao : FileVersionDao {
         return entities.sumOf { it.sizeBytes }
     }
 
-    override suspend fun insert(entity: FileVersionEntity): Long {
+    override suspend fun loadSingleEntryFileKeys(): List<String> {
+        return entities.groupBy { it.fileKey }
+            .filter { (_, entries) -> entries.size == 1 && entries.none { it.pinned } }
+            .keys
+            .toList()
+    }
+
+    override suspend fun insert(entity: FileHistoryEntity): Long {
         val id = nextId++
         entities.add(entity.copy(id = id))
         return id
     }
 
-    override suspend fun update(entity: FileVersionEntity) {
+    override suspend fun update(entity: FileHistoryEntity) {
         val index = entities.indexOfFirst { it.id == entity.id }
         if (index != -1) {
             entities[index] = entity

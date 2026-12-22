@@ -14,10 +14,10 @@
  * limitations under the License.
  */
 
-package com.blacksquircle.ui.core.versions
+package com.blacksquircle.ui.core.history
 
-import com.blacksquircle.ui.core.database.dao.version.FileVersionDao
-import com.blacksquircle.ui.core.database.entity.version.FileVersionEntity
+import com.blacksquircle.ui.core.database.dao.history.FileHistoryDao
+import com.blacksquircle.ui.core.database.entity.history.FileHistoryEntity
 import com.blacksquircle.ui.core.provider.coroutine.DispatcherProvider
 import com.blacksquircle.ui.core.settings.SettingsManager
 import kotlinx.coroutines.CancellationException
@@ -32,9 +32,9 @@ import java.util.UUID
  * Keeps snapshots of the file contents in the app-private storage.
  * Every snapshot is a plain text file, while the metadata is stored in the database.
  */
-class VersionStore(
+class FileHistoryStore(
     private val directory: File,
-    private val fileVersionDao: FileVersionDao,
+    private val fileHistoryDao: FileHistoryDao,
     private val dispatcherProvider: DispatcherProvider,
     private val settingsManager: SettingsManager,
 ) {
@@ -44,8 +44,8 @@ class VersionStore(
         fileUri: String,
         displayName: String,
         text: String,
-        origin: VersionOrigin,
-    ): VersionModel? = withContext(dispatcherProvider.io()) {
+        origin: FileHistoryOrigin,
+    ): FileHistoryEntry? = withContext(dispatcherProvider.io()) {
         try {
             val config = fetchConfig()
             val bytes = text.toByteArray(Charsets.UTF_8)
@@ -54,12 +54,12 @@ class VersionStore(
             }
             val fileKey = fileKeyOf(filesystemUuid, fileUri)
             val contentHash = sha256(bytes)
-            val latest = fileVersionDao.loadLatest(fileKey)
+            val latest = fileHistoryDao.loadLatest(fileKey)
             if (latest?.contentHash == contentHash) {
                 return@withContext null
             }
-            if (origin == VersionOrigin.AUTOSAVE) {
-                val latestAutosave = fileVersionDao.loadLatestAutosave(fileKey)
+            if (origin == FileHistoryOrigin.AUTOSAVE) {
+                val latestAutosave = fileHistoryDao.loadLatestAutosave(fileKey)
                 val elapsed = System.currentTimeMillis() - (latestAutosave?.createdAt ?: 0L)
                 if (latestAutosave != null && elapsed < config.autosaveThrottleMs) {
                     return@withContext null
@@ -73,7 +73,7 @@ class VersionStore(
             val targetFile = File(directory, storageName)
             writeAtomically(targetFile, text)
 
-            val entity = FileVersionEntity(
+            val entity = FileHistoryEntity(
                 fileKey = fileKey,
                 fileUri = fileUri,
                 filesystemUuid = filesystemUuid,
@@ -85,70 +85,81 @@ class VersionStore(
                 origin = origin.name,
             )
             val id = try {
-                fileVersionDao.insert(entity)
+                fileHistoryDao.insert(entity)
             } catch (e: Throwable) {
                 /** Don't leave an unreferenced snapshot behind */
                 targetFile.delete()
                 throw e
             }
 
-            pruneFile(fileKey, config.maxVersions)
+            pruneFile(fileKey, config.maxEntries)
             pruneTotal(config.maxTotalBytes)
 
             entity.copy(id = id).toModel()
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            Timber.e(e, "Failed to capture file version")
+            Timber.e(e, "Failed to capture file history entry")
             null
         }
     }
 
-    suspend fun loadVersions(filesystemUuid: String, fileUri: String): List<VersionModel> {
+    suspend fun loadFileHistory(filesystemUuid: String, fileUri: String): List<FileHistoryEntry> {
         return withContext(dispatcherProvider.io()) {
-            fileVersionDao.loadAll(fileKeyOf(filesystemUuid, fileUri)).map { it.toModel() }
+            fileHistoryDao.loadAll(fileKeyOf(filesystemUuid, fileUri)).map { it.toModel() }
         }
     }
 
-    suspend fun loadVersion(id: Long): VersionModel? {
+    suspend fun loadEntry(id: Long): FileHistoryEntry? {
         return withContext(dispatcherProvider.io()) {
-            fileVersionDao.load(id)?.toModel()
+            fileHistoryDao.load(id)?.toModel()
         }
     }
 
-    suspend fun loadContent(version: VersionModel): String? {
+    suspend fun loadContent(entry: FileHistoryEntry): String? {
         return withContext(dispatcherProvider.io()) {
-            File(directory, version.storageName)
+            File(directory, entry.storageName)
                 .takeIf { it.exists() }
                 ?.readText(Charsets.UTF_8)
         }
     }
 
-    suspend fun setPinned(version: VersionModel, pinned: Boolean) {
+    suspend fun setPinned(entry: FileHistoryEntry, pinned: Boolean) {
         withContext(dispatcherProvider.io()) {
-            val entity = fileVersionDao.load(version.id) ?: return@withContext
-            fileVersionDao.update(entity.copy(pinned = pinned))
+            val entity = fileHistoryDao.load(entry.id) ?: return@withContext
+            fileHistoryDao.update(entity.copy(pinned = pinned))
         }
     }
 
-    suspend fun delete(version: VersionModel) {
+    suspend fun delete(entry: FileHistoryEntry) {
         withContext(dispatcherProvider.io()) {
-            deleteInternal(version.id, version.storageName)
+            deleteInternal(entry.id, entry.storageName)
         }
     }
 
     suspend fun deleteGroup(fileKey: String) {
         withContext(dispatcherProvider.io()) {
-            fileVersionDao.loadAll(fileKey).forEach { entity ->
-                deleteInternal(entity.id, entity.storageName)
-            }
+            deleteGroupInternal(fileKey)
         }
     }
 
     suspend fun deleteAll() {
         withContext(dispatcherProvider.io()) {
-            fileVersionDao.deleteAll()
+            fileHistoryDao.deleteAll()
             directory.listFiles()?.forEach { it.deleteRecursively() }
+        }
+    }
+
+    /**
+     * Removes the files that only have the snapshot taken when they were opened,
+     * such entries take list space without being useful.
+     * Returns the number of files that were cleaned.
+     */
+    suspend fun deleteUnchangedGroups(): Int {
+        return withContext(dispatcherProvider.io()) {
+            val fileKeys = fileHistoryDao.loadSingleEntryFileKeys()
+            fileKeys.forEach { fileKey -> deleteGroupInternal(fileKey) }
+            fileKeys.size
         }
     }
 
@@ -166,7 +177,7 @@ class VersionStore(
                 if (oldFileKey == newFileKey) {
                     return@withContext
                 }
-                fileVersionDao.migrateFileKey(
+                fileHistoryDao.migrateFileKey(
                     oldFileKey = oldFileKey,
                     newFileKey = newFileKey,
                     newFileUri = newFileUri,
@@ -176,24 +187,24 @@ class VersionStore(
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                Timber.e(e, "Failed to migrate file versions")
+                Timber.e(e, "Failed to migrate file history entries")
             }
         }
     }
 
-    suspend fun loadGroups(): List<VersionGroupModel> {
+    suspend fun loadGroups(): List<FileHistoryGroup> {
         return withContext(dispatcherProvider.io()) {
-            fileVersionDao.loadAllVersions()
+            fileHistoryDao.loadAllEntries()
                 .groupBy { it.fileKey }
-                .map { (fileKey, versions) ->
-                    VersionGroupModel(
+                .map { (fileKey, entries) ->
+                    FileHistoryGroup(
                         fileKey = fileKey,
-                        fileUri = versions.first().fileUri,
-                        filesystemUuid = versions.first().filesystemUuid,
-                        displayName = versions.first().displayName,
-                        versionCount = versions.size,
-                        sizeBytes = versions.sumOf { it.sizeBytes },
-                        lastSavedAt = versions.maxOf { it.createdAt },
+                        fileUri = entries.first().fileUri,
+                        filesystemUuid = entries.first().filesystemUuid,
+                        displayName = entries.first().displayName,
+                        entryCount = entries.size,
+                        sizeBytes = entries.sumOf { it.sizeBytes },
+                        lastSavedAt = entries.maxOf { it.createdAt },
                     )
                 }
                 .sortedByDescending { it.lastSavedAt }
@@ -205,52 +216,58 @@ class VersionStore(
         withContext(dispatcherProvider.io()) {
             try {
                 val config = fetchConfig()
-                fileVersionDao.loadAllVersions()
+                fileHistoryDao.loadAllEntries()
                     .map { it.fileKey }
                     .distinct()
-                    .forEach { fileKey -> pruneFile(fileKey, config.maxVersions) }
+                    .forEach { fileKey -> pruneFile(fileKey, config.maxEntries) }
                 pruneTotal(config.maxTotalBytes)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                Timber.e(e, "Failed to apply version limits")
+                Timber.e(e, "Failed to apply file history limits")
             }
         }
     }
 
-    private suspend fun pruneFile(fileKey: String, maxVersions: Int) {
-        val versions = fileVersionDao.loadAll(fileKey)
-        if (versions.size <= maxVersions) {
+    private suspend fun pruneFile(fileKey: String, maxEntries: Int) {
+        val entries = fileHistoryDao.loadAll(fileKey)
+        if (entries.size <= maxEntries) {
             return
         }
-        versions.drop(maxVersions)
+        entries.drop(maxEntries)
             .filterNot { it.pinned }
             .forEach { deleteInternal(it.id, it.storageName) }
     }
 
     private suspend fun pruneTotal(maxTotalBytes: Long) {
-        val totalSize = fileVersionDao.totalSize()
+        val totalSize = fileHistoryDao.totalSize()
         if (totalSize <= maxTotalBytes) {
             return
         }
         var size = totalSize
-        val versions = fileVersionDao.loadAllVersions()
+        val entries = fileHistoryDao.loadAllEntries()
             .sortedBy { it.createdAt }
-        for (version in versions) {
+        for (entry in entries) {
             if (size <= maxTotalBytes) {
                 break
             }
-            if (version.pinned) {
+            if (entry.pinned) {
                 continue
             }
-            deleteInternal(version.id, version.storageName)
-            size -= version.sizeBytes
+            deleteInternal(entry.id, entry.storageName)
+            size -= entry.sizeBytes
+        }
+    }
+
+    private suspend fun deleteGroupInternal(fileKey: String) {
+        fileHistoryDao.loadAll(fileKey).forEach { entity ->
+            deleteInternal(entity.id, entity.storageName)
         }
     }
 
     private suspend fun deleteInternal(id: Long, storageName: String) {
         File(directory, storageName).delete()
-        fileVersionDao.delete(id)
+        fileHistoryDao.delete(id)
     }
 
     private fun writeAtomically(targetFile: File, text: String) {
@@ -265,17 +282,17 @@ class VersionStore(
         }
     }
 
-    private fun fetchConfig(): VersionConfig {
-        return VersionConfig(
-            maxVersions = settingsManager.versionMaxCount.coerceAtLeast(1),
-            maxTotalBytes = settingsManager.versionMaxTotalSizeMb.coerceAtLeast(1) * 1024L * 1024L,
-            maxSnapshotBytes = settingsManager.versionMaxFileSizeMb.coerceAtLeast(1) * 1024L * 1024L,
-            autosaveThrottleMs = settingsManager.versionAutosaveIntervalMin.coerceAtLeast(1) * 60_000L,
+    private fun fetchConfig(): HistoryConfig {
+        return HistoryConfig(
+            maxEntries = settingsManager.fileHistoryMaxCount.coerceAtLeast(1),
+            maxTotalBytes = settingsManager.fileHistoryMaxTotalSizeMb.coerceAtLeast(1) * 1024L * 1024L,
+            maxSnapshotBytes = settingsManager.fileHistoryMaxFileSizeMb.coerceAtLeast(1) * 1024L * 1024L,
+            autosaveThrottleMs = settingsManager.fileHistoryAutosaveIntervalMin.coerceAtLeast(1) * 60_000L,
         )
     }
 
-    private data class VersionConfig(
-        val maxVersions: Int,
+    private data class HistoryConfig(
+        val maxEntries: Int,
         val maxTotalBytes: Long,
         val maxSnapshotBytes: Long,
         val autosaveThrottleMs: Long,

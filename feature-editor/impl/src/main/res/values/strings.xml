@@ -27,24 +27,30 @@
     <string name="editor_menu_file_close_others">Close Others</string>
     <string name="editor_menu_file_close_all">Close All</string>
     <string name="editor_menu_file_read_only">Read Only</string>
-    <string name="editor_menu_file_versions">Version History</string>
+    <string name="editor_menu_file_history">File History</string>
 
-    <string name="editor_versions_title">Version History</string>
-    <string name="editor_versions_empty">No saved versions yet</string>
-    <string name="editor_versions_restore">Restore</string>
-    <string name="editor_versions_delete">Delete</string>
-    <string name="editor_versions_pin">Pin</string>
-    <string name="editor_versions_unpin">Unpin</string>
-    <string name="editor_versions_pinned">Pinned</string>
-    <string name="editor_versions_export">Save a Copy</string>
-    <string name="editor_versions_restored">Version restored</string>
-    <string name="editor_versions_diff_too_large">The file is too large, showing the snapshot without highlighting</string>
-    <string name="editor_versions_origin_open">Opened</string>
-    <string name="editor_versions_origin_save">Saved</string>
-    <string name="editor_versions_origin_save_as">Saved As</string>
-    <string name="editor_versions_origin_autosave">Auto-saved</string>
-    <string name="editor_versions_origin_restore">Restored</string>
-    <string name="editor_versions_origin_restore_backup">Before restore</string>
+    <string name="editor_history_title">File History</string>
+    <string name="editor_history_empty">No history yet</string>
+    <string name="editor_history_restore">Restore</string>
+    <string name="editor_history_delete">Delete</string>
+    <string name="editor_history_pin">Pin</string>
+    <string name="editor_history_unpin">Unpin</string>
+    <string name="editor_history_pinned">Pinned</string>
+    <string name="editor_history_export">Save a Copy</string>
+    <string name="editor_history_restored">History entry restored</string>
+    <string name="editor_history_diff_too_large">The file is too large, the line by line diff was not computed</string>
+    <string name="editor_history_diff_previous">Previous</string>
+    <string name="editor_history_diff_next">Next</string>
+    <string name="editor_history_diff_position">Diffs: %1$d/%2$d</string>
+    <string name="editor_history_diff_expand">Show %1$d hidden lines▽</string>
+    <string name="editor_history_diff_collapse">Hide %1$d lines△</string>
+    <string name="editor_history_diff_context">Context Lines</string>
+    <string name="editor_history_origin_open">Opened</string>
+    <string name="editor_history_origin_save">Saved</string>
+    <string name="editor_history_origin_save_as">Saved As</string>
+    <string name="editor_history_origin_autosave">Auto-saved</string>
+    <string name="editor_history_origin_restore">Restored</string>
+    <string name="editor_history_origin_restore_backup">Before restore</string>
 
     <string name="editor_menu_edit">Edit</string>
     <string name="editor_menu_edit_select_line">Select Line</string>
@@ -55,6 +61,7 @@
 
     <string name="editor_menu_find">Find</string>
     <string name="editor_menu_find_regex">Regex</string>
+    <string name="editor_menu_find_dot_all">Dot Matches Newline</string>
     <string name="editor_menu_find_match_case">Match Case</string>
     <string name="editor_menu_find_words_only">Words Only</string>
     <string name="editor_menu_find_prev">Prev</string>

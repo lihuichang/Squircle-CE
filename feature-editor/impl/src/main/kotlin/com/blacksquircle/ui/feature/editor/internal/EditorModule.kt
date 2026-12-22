@@ -19,11 +19,11 @@ package com.blacksquircle.ui.feature.editor.internal
 import android.content.Context
 import com.blacksquircle.ui.core.database.AppDatabase
 import com.blacksquircle.ui.core.database.dao.document.DocumentDao
-import com.blacksquircle.ui.core.database.dao.version.FileVersionDao
+import com.blacksquircle.ui.core.database.dao.history.FileHistoryDao
 import com.blacksquircle.ui.core.files.Directories
 import com.blacksquircle.ui.core.provider.coroutine.DispatcherProvider
 import com.blacksquircle.ui.core.settings.SettingsManager
-import com.blacksquircle.ui.core.versions.VersionStore
+import com.blacksquircle.ui.core.history.FileHistoryStore
 import com.blacksquircle.ui.feature.editor.data.interactor.LanguageInteractorImpl
 import com.blacksquircle.ui.feature.editor.data.manager.CacheManager
 import com.blacksquircle.ui.feature.editor.data.repository.DocumentRepositoryImpl
@@ -57,7 +57,7 @@ internal object EditorModule {
         dispatcherProvider: DispatcherProvider,
         settingsManager: SettingsManager,
         cacheManager: CacheManager,
-        versionStore: VersionStore,
+        fileHistoryStore: FileHistoryStore,
         documentDao: DocumentDao,
         filesystemFactory: FilesystemFactory,
         context: Context,
@@ -66,7 +66,7 @@ internal object EditorModule {
             dispatcherProvider = dispatcherProvider,
             settingsManager = settingsManager,
             cacheManager = cacheManager,
-            versionStore = versionStore,
+            fileHistoryStore = fileHistoryStore,
             documentDao = documentDao,
             filesystemFactory = filesystemFactory,
             context = context,
@@ -81,15 +81,15 @@ internal object EditorModule {
 
     @Provides
     @EditorScope
-    fun provideVersionStore(
+    fun provideFileHistoryStore(
         context: Context,
         dispatcherProvider: DispatcherProvider,
-        fileVersionDao: FileVersionDao,
+        fileHistoryDao: FileHistoryDao,
         settingsManager: SettingsManager,
-    ): VersionStore {
-        return VersionStore(
-            directory = Directories.versionsDir(context),
-            fileVersionDao = fileVersionDao,
+    ): FileHistoryStore {
+        return FileHistoryStore(
+            directory = Directories.fileHistoryDir(context),
+            fileHistoryDao = fileHistoryDao,
             dispatcherProvider = dispatcherProvider,
             settingsManager = settingsManager,
         )
@@ -101,7 +101,7 @@ internal object EditorModule {
     }
 
     @Provides
-    fun provideFileVersionDao(appDatabase: AppDatabase): FileVersionDao {
-        return appDatabase.fileVersionDao()
+    fun provideFileHistoryDao(appDatabase: AppDatabase): FileHistoryDao {
+        return appDatabase.fileHistoryDao()
     }
 }

@@ -17,11 +17,12 @@
 package com.blacksquircle.ui.feature.editor.ui.editor
 
 import androidx.compose.runtime.Immutable
+import com.blacksquircle.ui.core.history.FileHistoryEntry
 import com.blacksquircle.ui.core.mvi.ViewState
-import com.blacksquircle.ui.core.versions.VersionModel
+import com.blacksquircle.ui.feature.editor.api.diff.HistoryDiffLayoutBuilder
 import com.blacksquircle.ui.feature.editor.ui.editor.model.DocumentState
 import com.blacksquircle.ui.feature.editor.ui.editor.model.EditorSettings
-import com.blacksquircle.ui.feature.editor.ui.editor.model.VersionPreviewState
+import com.blacksquircle.ui.feature.editor.ui.editor.model.FileHistoryPreviewState
 
 @Immutable
 internal data class EditorViewState(
@@ -30,8 +31,9 @@ internal data class EditorViewState(
     val settings: EditorSettings = EditorSettings(),
     val showExtraKeys: Boolean = false,
     val isLoading: Boolean = true,
-    val versionHistory: List<VersionModel>? = null,
-    val versionPreview: VersionPreviewState? = null,
+    val fileHistory: List<FileHistoryEntry>? = null,
+    val historyPreview: FileHistoryPreviewState? = null,
+    val diffContext: Int = HistoryDiffLayoutBuilder.DEFAULT_CONTEXT_LINES,
 ) : ViewState {
 
     val currentDocument: DocumentState?

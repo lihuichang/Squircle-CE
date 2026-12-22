@@ -24,6 +24,7 @@ internal data class SearchState(
     val replaceShown: Boolean = false,
     val replaceText: String = "",
     val regex: Boolean = false,
+    val dotAll: Boolean = false,
     val matchCase: Boolean = false,
     val wordsOnly: Boolean = false,
 )

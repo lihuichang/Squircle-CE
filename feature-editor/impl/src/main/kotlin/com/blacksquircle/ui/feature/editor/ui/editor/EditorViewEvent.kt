@@ -26,7 +26,7 @@ internal sealed class EditorViewEvent : ViewEvent {
 
     data object OpenFileContract : EditorViewEvent()
     data class SaveAsFileContract(val fileName: String) : EditorViewEvent()
-    data class ExportVersionContract(val versionId: Long, val fileName: String) : EditorViewEvent()
+    data class ExportFileHistoryContract(val entryId: Long, val fileName: String) : EditorViewEvent()
 
     data class Command(val command: EditorCommand) : EditorViewEvent()
     data class LanguageChanged(val language: String) : EditorViewEvent()

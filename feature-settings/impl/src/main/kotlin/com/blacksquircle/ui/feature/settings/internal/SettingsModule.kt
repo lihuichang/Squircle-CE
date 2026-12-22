@@ -18,11 +18,11 @@ package com.blacksquircle.ui.feature.settings.internal
 
 import android.content.Context
 import com.blacksquircle.ui.core.database.AppDatabase
-import com.blacksquircle.ui.core.database.dao.version.FileVersionDao
+import com.blacksquircle.ui.core.database.dao.history.FileHistoryDao
 import com.blacksquircle.ui.core.files.Directories
 import com.blacksquircle.ui.core.provider.coroutine.DispatcherProvider
 import com.blacksquircle.ui.core.settings.SettingsManager
-import com.blacksquircle.ui.core.versions.VersionStore
+import com.blacksquircle.ui.core.history.FileHistoryStore
 import dagger.Module
 import dagger.Provides
 
@@ -31,22 +31,22 @@ internal object SettingsModule {
 
     @Provides
     @SettingsScope
-    fun provideVersionStore(
+    fun provideFileHistoryStore(
         context: Context,
         dispatcherProvider: DispatcherProvider,
-        fileVersionDao: FileVersionDao,
+        fileHistoryDao: FileHistoryDao,
         settingsManager: SettingsManager,
-    ): VersionStore {
-        return VersionStore(
-            directory = Directories.versionsDir(context),
-            fileVersionDao = fileVersionDao,
+    ): FileHistoryStore {
+        return FileHistoryStore(
+            directory = Directories.fileHistoryDir(context),
+            fileHistoryDao = fileHistoryDao,
             dispatcherProvider = dispatcherProvider,
             settingsManager = settingsManager,
         )
     }
 
     @Provides
-    fun provideFileVersionDao(appDatabase: AppDatabase): FileVersionDao {
-        return appDatabase.fileVersionDao()
+    fun provideFileHistoryDao(appDatabase: AppDatabase): FileHistoryDao {
+        return appDatabase.fileHistoryDao()
     }
 }

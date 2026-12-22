@@ -21,12 +21,12 @@ import com.blacksquircle.ui.core.database.AppDatabase
 import com.blacksquircle.ui.core.files.Directories
 import com.blacksquircle.ui.core.provider.coroutine.DispatcherProvider
 import com.blacksquircle.ui.core.settings.SettingsManager
-import com.blacksquircle.ui.core.versions.VersionStore
+import com.blacksquircle.ui.core.history.FileHistoryStore
 import com.blacksquircle.ui.feature.editor.api.interactor.EditorInteractor
-import com.blacksquircle.ui.feature.editor.api.interactor.VersionInteractor
+import com.blacksquircle.ui.feature.editor.api.interactor.FileHistoryInteractor
 import com.blacksquircle.ui.feature.editor.api.provider.FileIconProvider
 import com.blacksquircle.ui.feature.editor.data.interactor.EditorInteractorImpl
-import com.blacksquircle.ui.feature.editor.data.interactor.VersionInteractorImpl
+import com.blacksquircle.ui.feature.editor.data.interactor.FileHistoryInteractorImpl
 import com.blacksquircle.ui.feature.editor.data.manager.CacheManager
 import com.blacksquircle.ui.feature.editor.data.provider.FileIconProviderImpl
 import com.blacksquircle.ui.feature.editor.ui.EditorEntryProvider
@@ -48,15 +48,15 @@ object EditorApiModule {
 
     @Provides
     @Singleton
-    fun provideVersionStore(
+    fun provideFileHistoryStore(
         context: Context,
         appDatabase: AppDatabase,
         dispatcherProvider: DispatcherProvider,
         settingsManager: SettingsManager,
-    ): VersionStore {
-        return VersionStore(
-            directory = Directories.versionsDir(context),
-            fileVersionDao = appDatabase.fileVersionDao(),
+    ): FileHistoryStore {
+        return FileHistoryStore(
+            directory = Directories.fileHistoryDir(context),
+            fileHistoryDao = appDatabase.fileHistoryDao(),
             dispatcherProvider = dispatcherProvider,
             settingsManager = settingsManager,
         )
@@ -64,19 +64,19 @@ object EditorApiModule {
 
     @Provides
     @Singleton
-    fun provideVersionInteractor(
+    fun provideFileHistoryInteractor(
         context: Context,
         appDatabase: AppDatabase,
         dispatcherProvider: DispatcherProvider,
         settingsManager: SettingsManager,
-        versionStore: VersionStore,
+        fileHistoryStore: FileHistoryStore,
         filesystemFactory: FilesystemFactory,
         editorInteractor: EditorInteractor,
-    ): VersionInteractor {
-        return VersionInteractorImpl(
+    ): FileHistoryInteractor {
+        return FileHistoryInteractorImpl(
             dispatcherProvider = dispatcherProvider,
             settingsManager = settingsManager,
-            versionStore = versionStore,
+            fileHistoryStore = fileHistoryStore,
             filesystemFactory = filesystemFactory,
             documentDao = appDatabase.documentDao(),
             cacheManager = CacheManager(Directories.documentsDir(context)),

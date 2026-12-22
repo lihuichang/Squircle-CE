@@ -22,7 +22,7 @@ import com.blacksquircle.ui.core.database.dao.document.DocumentDao
 import com.blacksquircle.ui.core.extensions.PermissionException
 import com.blacksquircle.ui.core.extensions.isStorageAccessGranted
 import com.blacksquircle.ui.core.settings.SettingsManager
-import com.blacksquircle.ui.core.versions.VersionStore
+import com.blacksquircle.ui.core.history.FileHistoryStore
 import com.blacksquircle.ui.feature.editor.createDocument
 import com.blacksquircle.ui.feature.editor.createDocumentEntity
 import com.blacksquircle.ui.feature.editor.data.extensions.FileIdentity
@@ -54,7 +54,7 @@ class DocumentRepositoryImplTest {
     private val dispatcherProvider = TestDispatcherProvider()
     private val settingsManager = mockk<SettingsManager>(relaxed = true)
     private val cacheManager = mockk<CacheManager>(relaxed = true)
-    private val versionStore = mockk<VersionStore>(relaxed = true)
+    private val fileHistoryStore = mockk<FileHistoryStore>(relaxed = true)
     private val documentDao = mockk<DocumentDao>(relaxed = true)
     private val filesystemFactory = mockk<FilesystemFactory>(relaxed = true)
     private val context = mockk<Context>(relaxed = true)
@@ -65,7 +65,7 @@ class DocumentRepositoryImplTest {
         dispatcherProvider = dispatcherProvider,
         settingsManager = settingsManager,
         cacheManager = cacheManager,
-        versionStore = versionStore,
+        fileHistoryStore = fileHistoryStore,
         documentDao = documentDao,
         filesystemFactory = filesystemFactory,
         context = context
@@ -131,7 +131,7 @@ class DocumentRepositoryImplTest {
     }
 
     @Test
-    fun `When document uri is updated Then migrate versions`() = runTest {
+    fun `When document uri is updated Then migrate history`() = runTest {
         // Given
         val documentEntity = createDocumentEntity("12345", "Documents/a.txt")
         coEvery { documentDao.loadAll() } returns listOf(documentEntity)
@@ -143,7 +143,7 @@ class DocumentRepositoryImplTest {
 
         // Then
         coVerify(exactly = 1) {
-            versionStore.migrate(
+            fileHistoryStore.migrate(
                 documentEntity.filesystemUuid,
                 documentEntity.fileUri,
                 document.filesystemUuid,
@@ -154,7 +154,7 @@ class DocumentRepositoryImplTest {
     }
 
     @Test
-    fun `When document uri is not changed Then keep versions`() = runTest {
+    fun `When document uri is not changed Then keep history`() = runTest {
         // Given
         val documentEntity = createDocumentEntity("12345", "Documents/a.txt")
         coEvery { documentDao.loadAll() } returns listOf(documentEntity)
@@ -166,7 +166,7 @@ class DocumentRepositoryImplTest {
 
         // Then
         coVerify(exactly = 0) {
-            versionStore.migrate(any(), any(), any(), any(), any())
+            fileHistoryStore.migrate(any(), any(), any(), any(), any())
         }
     }
 
@@ -198,7 +198,7 @@ class DocumentRepositoryImplTest {
         assertEquals(fileModel.fileUri, document.fileUri)
         coVerify(exactly = 1) { documentDao.update(any()) }
         coVerify(exactly = 1) {
-            versionStore.migrate(
+            fileHistoryStore.migrate(
                 documentEntity.filesystemUuid,
                 documentEntity.fileUri,
                 LocalFilesystem.LOCAL_UUID,

@@ -29,9 +29,9 @@ import com.blacksquircle.ui.core.extensions.PermissionException
 import com.blacksquircle.ui.core.extensions.isStorageAccessGranted
 import com.blacksquircle.ui.core.provider.coroutine.DispatcherProvider
 import com.blacksquircle.ui.core.settings.SettingsManager
-import com.blacksquircle.ui.core.versions.VersionModel
-import com.blacksquircle.ui.core.versions.VersionOrigin
-import com.blacksquircle.ui.core.versions.VersionStore
+import com.blacksquircle.ui.core.history.FileHistoryEntry
+import com.blacksquircle.ui.core.history.FileHistoryOrigin
+import com.blacksquircle.ui.core.history.FileHistoryStore
 import com.blacksquircle.ui.feature.editor.data.extensions.FileIdentity
 import com.blacksquircle.ui.feature.editor.data.extensions.fileParamsForOpening
 import com.blacksquircle.ui.feature.editor.data.extensions.fileParamsForSaving
@@ -61,7 +61,7 @@ internal class DocumentRepositoryImpl(
     private val dispatcherProvider: DispatcherProvider,
     private val settingsManager: SettingsManager,
     private val cacheManager: CacheManager,
-    private val versionStore: VersionStore,
+    private val fileHistoryStore: FileHistoryStore,
     private val documentDao: DocumentDao,
     private val filesystemFactory: FilesystemFactory,
     private val context: Context,
@@ -216,7 +216,7 @@ internal class DocumentRepositoryImpl(
             filesystemUuid = fileModel.filesystemUuid,
         )
         documentDao.update(updated)
-        versionStore.migrate(
+        fileHistoryStore.migrate(
             oldFilesystemUuid = entity.filesystemUuid,
             oldFileUri = entity.fileUri,
             newFilesystemUuid = updated.filesystemUuid,
@@ -246,12 +246,12 @@ internal class DocumentRepositoryImpl(
                 val fileModel = DocumentMapper.toModel(document)
                 val fileParams = settingsManager.fileParamsForOpening()
                 val text = filesystem.loadFile(fileModel, fileParams)
-                versionStore.capture(
+                fileHistoryStore.capture(
                     filesystemUuid = document.filesystemUuid,
                     fileUri = document.fileUri,
                     displayName = document.displayName,
                     text = text,
-                    origin = VersionOrigin.OPEN,
+                    origin = FileHistoryOrigin.OPEN,
                 )
                 Content(text).also { content ->
                     cacheDocument(document, content)
@@ -263,7 +263,7 @@ internal class DocumentRepositoryImpl(
     override suspend fun saveDocument(
         document: DocumentModel,
         content: Content,
-        origin: VersionOrigin,
+        origin: FileHistoryOrigin,
     ) {
         withContext(dispatcherProvider.io()) {
             val filesystem = filesystemFactory.create(document.filesystemUuid)
@@ -271,7 +271,7 @@ internal class DocumentRepositoryImpl(
             val fileParams = settingsManager.fileParamsForSaving()
             val text = content.toString()
             filesystem.saveFile(fileModel, text, fileParams)
-            versionStore.capture(
+            fileHistoryStore.capture(
                 filesystemUuid = document.filesystemUuid,
                 fileUri = document.fileUri,
                 displayName = document.displayName,
@@ -303,13 +303,13 @@ internal class DocumentRepositoryImpl(
             val stored = documentDao.loadAll().firstOrNull { it.uuid == document.uuid }
             val documentEntity = DocumentMapper.toEntity(document)
             documentDao.update(documentEntity)
-            val versionKeyChanged = stored != null && (
+            val historyKeyChanged = stored != null && (
                 stored.filesystemUuid != document.filesystemUuid ||
                     stored.fileUri != document.fileUri
             )
-            if (versionKeyChanged) {
+            if (historyKeyChanged) {
                 /** Rename and save-as change the file key, so the history follows the file */
-                versionStore.migrate(
+                fileHistoryStore.migrate(
                     oldFilesystemUuid = stored.filesystemUuid,
                     oldFileUri = stored.fileUri,
                     newFilesystemUuid = document.filesystemUuid,
@@ -455,7 +455,7 @@ internal class DocumentRepositoryImpl(
             )
             if (!document.isNew) {
                 /** Keep the history attached to the logical file instead of its previous uri */
-                versionStore.migrate(
+                fileHistoryStore.migrate(
                     oldFilesystemUuid = document.filesystemUuid,
                     oldFileUri = document.fileUri,
                     newFilesystemUuid = filesystemUuid,
@@ -463,12 +463,12 @@ internal class DocumentRepositoryImpl(
                     newDisplayName = updatedDocument.displayName,
                 )
             }
-            versionStore.capture(
+            fileHistoryStore.capture(
                 filesystemUuid = filesystemUuid,
                 fileUri = updatedDocument.fileUri,
                 displayName = updatedDocument.displayName,
                 text = text,
-                origin = VersionOrigin.SAVE_AS,
+                origin = FileHistoryOrigin.SAVE_AS,
             )
             documentDao.update(DocumentMapper.toEntity(updatedDocument))
             cacheDocument(updatedDocument, content)
@@ -476,21 +476,21 @@ internal class DocumentRepositoryImpl(
         }
     }
 
-    override suspend fun loadVersions(document: DocumentModel): List<VersionModel> {
-        return versionStore.loadVersions(document.filesystemUuid, document.fileUri)
+    override suspend fun loadFileHistory(document: DocumentModel): List<FileHistoryEntry> {
+        return fileHistoryStore.loadFileHistory(document.filesystemUuid, document.fileUri)
     }
 
-    override suspend fun loadVersionContent(version: VersionModel): String? {
-        return versionStore.loadContent(version)
+    override suspend fun loadHistoryContent(entry: FileHistoryEntry): String? {
+        return fileHistoryStore.loadContent(entry)
     }
 
-    override suspend fun captureVersion(
+    override suspend fun captureFileHistory(
         document: DocumentModel,
         content: Content,
-        origin: VersionOrigin,
+        origin: FileHistoryOrigin,
     ) {
         withContext(dispatcherProvider.io()) {
-            versionStore.capture(
+            fileHistoryStore.capture(
                 filesystemUuid = document.filesystemUuid,
                 fileUri = document.fileUri,
                 displayName = document.displayName,
@@ -500,55 +500,55 @@ internal class DocumentRepositoryImpl(
         }
     }
 
-    override suspend fun restoreVersion(
+    override suspend fun restoreFileHistory(
         document: DocumentModel,
         content: Content,
-        version: VersionModel,
+        entry: FileHistoryEntry,
     ): String {
         return withContext(dispatcherProvider.io()) {
-            val text = versionStore.loadContent(version)
-                ?: throw IllegalStateException("Version content is missing")
+            val text = fileHistoryStore.loadContent(entry)
+                ?: throw IllegalStateException("History snapshot is missing")
 
             /** Keep the current state so that the restore itself can be rolled back */
-            versionStore.capture(
+            fileHistoryStore.capture(
                 filesystemUuid = document.filesystemUuid,
                 fileUri = document.fileUri,
                 displayName = document.displayName,
                 text = content.toString(),
-                origin = VersionOrigin.RESTORE_BACKUP,
+                origin = FileHistoryOrigin.RESTORE_BACKUP,
             )
 
             val filesystem = filesystemFactory.create(document.filesystemUuid)
             val fileModel = DocumentMapper.toModel(document)
             val fileParams = settingsManager.fileParamsForSaving()
             filesystem.saveFile(fileModel, text, fileParams)
-            versionStore.capture(
+            fileHistoryStore.capture(
                 filesystemUuid = document.filesystemUuid,
                 fileUri = document.fileUri,
                 displayName = document.displayName,
                 text = text,
-                origin = VersionOrigin.RESTORE,
+                origin = FileHistoryOrigin.RESTORE,
             )
             text
         }
     }
 
-    override suspend fun deleteVersion(version: VersionModel) {
-        versionStore.delete(version)
+    override suspend fun deleteFileHistoryEntry(entry: FileHistoryEntry) {
+        fileHistoryStore.delete(entry)
     }
 
-    override suspend fun pinVersion(version: VersionModel, pinned: Boolean) {
-        versionStore.setPinned(version, pinned)
+    override suspend fun pinFileHistoryEntry(entry: FileHistoryEntry, pinned: Boolean) {
+        fileHistoryStore.setPinned(entry, pinned)
     }
 
-    override suspend fun exportVersion(
+    override suspend fun exportFileHistory(
         document: DocumentModel,
-        version: VersionModel,
+        entry: FileHistoryEntry,
         fileUri: Uri,
     ) {
         withContext(dispatcherProvider.io()) {
-            val text = versionStore.loadContent(version)
-                ?: throw IllegalStateException("Version content is missing")
+            val text = fileHistoryStore.loadContent(entry)
+                ?: throw IllegalStateException("History snapshot is missing")
 
             val filesystemUuid = SAFFilesystem.SAF_UUID
             val filesystem = filesystemFactory.create(filesystemUuid)

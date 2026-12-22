@@ -14,14 +14,10 @@
  * limitations under the License.
  */
 
-package com.blacksquircle.ui.feature.settings.ui.versions
+package com.blacksquircle.ui.feature.settings.api.navigation
 
-import androidx.compose.runtime.Immutable
-import com.blacksquircle.ui.core.versions.VersionModel
-import com.blacksquircle.ui.feature.editor.api.versions.VersionDiff
+import androidx.navigation3.runtime.NavKey
+import kotlinx.serialization.Serializable
 
-@Immutable
-internal data class VersionPreviewState(
-    val version: VersionModel,
-    val diff: VersionDiff,
-)
+@Serializable
+data object FileHistoryHeaderRoute : NavKey

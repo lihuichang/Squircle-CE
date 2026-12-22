@@ -14,10 +14,18 @@
  * limitations under the License.
  */
 
-package com.blacksquircle.ui.feature.settings.api.navigation
+package com.blacksquircle.ui.feature.editor.api.interactor
 
-import androidx.navigation3.runtime.NavKey
-import kotlinx.serialization.Serializable
+import com.blacksquircle.ui.feature.editor.api.diff.HistoryDiff
 
-@Serializable
-data object VersionHistoryHeaderRoute : NavKey
+/**
+ * File history operations that require access to the original filesystem.
+ */
+interface FileHistoryInteractor {
+
+    /** Compares the saved history entry with the current file content. */
+    suspend fun previewFileHistory(entryId: Long): HistoryDiff
+
+    /** Writes the saved history entry back to the file and keeps a backup of the current content. */
+    suspend fun restoreFileHistory(entryId: Long)
+}

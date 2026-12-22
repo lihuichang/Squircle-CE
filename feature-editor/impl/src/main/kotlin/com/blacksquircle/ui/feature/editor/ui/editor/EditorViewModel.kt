@@ -26,8 +26,8 @@ import com.blacksquircle.ui.core.extensions.indexOrNull
 import com.blacksquircle.ui.core.mvi.ViewEvent
 import com.blacksquircle.ui.core.provider.resources.StringProvider
 import com.blacksquircle.ui.core.settings.SettingsManager
-import com.blacksquircle.ui.core.versions.VersionModel
-import com.blacksquircle.ui.core.versions.VersionOrigin
+import com.blacksquircle.ui.core.history.FileHistoryEntry
+import com.blacksquircle.ui.core.history.FileHistoryOrigin
 import com.blacksquircle.ui.ds.extensions.toHexString
 import com.blacksquircle.ui.feature.editor.R
 import com.blacksquircle.ui.feature.editor.api.interactor.EditorInteractor
@@ -37,7 +37,7 @@ import com.blacksquircle.ui.feature.editor.api.navigation.ConfirmExitRoute
 import com.blacksquircle.ui.feature.editor.api.navigation.ForceSyntaxRoute
 import com.blacksquircle.ui.feature.editor.api.navigation.GoToLineRoute
 import com.blacksquircle.ui.feature.editor.api.navigation.InsertColorRoute
-import com.blacksquircle.ui.feature.editor.api.versions.LineDiff
+import com.blacksquircle.ui.feature.editor.api.diff.LineDiff
 import com.blacksquircle.ui.feature.editor.data.extensions.FileIdentity
 import com.blacksquircle.ui.feature.editor.domain.interactor.LanguageInteractor
 import com.blacksquircle.ui.feature.editor.domain.model.DocumentModel
@@ -48,7 +48,7 @@ import com.blacksquircle.ui.feature.editor.ui.editor.model.EditorSettings
 import com.blacksquircle.ui.feature.editor.ui.editor.model.ErrorAction
 import com.blacksquircle.ui.feature.editor.ui.editor.model.ErrorState
 import com.blacksquircle.ui.feature.editor.ui.editor.model.SearchState
-import com.blacksquircle.ui.feature.editor.ui.editor.model.VersionPreviewState
+import com.blacksquircle.ui.feature.editor.ui.editor.model.FileHistoryPreviewState
 import com.blacksquircle.ui.feature.editor.ui.editor.view.selectionEnd
 import com.blacksquircle.ui.feature.editor.ui.editor.view.selectionStart
 import com.blacksquircle.ui.feature.explorer.api.navigation.StorageDeniedRoute
@@ -108,7 +108,8 @@ internal class EditorViewModel @Inject constructor(
     private var selectedPosition = -1
     private var settings = EditorSettings()
     private var currentJob: Job? = null
-    private var exportingVersion: VersionModel? = null
+    private var exportingEntry: FileHistoryEntry? = null
+    private var historyRestoring = false
 
     init {
         loadDocuments()
@@ -263,16 +264,20 @@ internal class EditorViewModel @Inject constructor(
         }
     }
 
-    fun onVersionHistoryClicked() {
+    fun onFileHistoryClicked() {
         viewModelScope.launch {
             try {
                 if (selectedPosition !in documents.indices) {
                     return@launch
                 }
                 val document = documents[selectedPosition].document
-                val versions = documentRepository.loadVersions(document)
+                val entries = documentRepository.loadFileHistory(document)
                 _viewState.update {
-                    it.copy(versionHistory = versions, versionPreview = null)
+                    it.copy(
+                        fileHistory = entries,
+                        historyPreview = null,
+                        diffContext = settingsManager.fileHistoryDiffContext,
+                    )
                 }
             } catch (e: CancellationException) {
                 throw e
@@ -283,13 +288,20 @@ internal class EditorViewModel @Inject constructor(
         }
     }
 
-    fun onVersionHistoryDismissed() {
+    fun onFileHistoryDismissed() {
         _viewState.update {
-            it.copy(versionHistory = null, versionPreview = null)
+            it.copy(fileHistory = null, historyPreview = null)
         }
     }
 
-    fun onVersionPreviewClicked(version: VersionModel) {
+    fun onDiffContextChanged(value: Int) {
+        settingsManager.fileHistoryDiffContext = value
+        _viewState.update {
+            it.copy(diffContext = value)
+        }
+    }
+
+    fun onFileHistoryPreviewClicked(entry: FileHistoryEntry) {
         viewModelScope.launch {
             try {
                 if (selectedPosition !in documents.indices) {
@@ -299,16 +311,15 @@ internal class EditorViewModel @Inject constructor(
                 val currentText = withContext(Dispatchers.Default) {
                     content?.toString().orEmpty()
                 }
-                val versionText = documentRepository.loadVersionContent(version) ?: return@launch
+                val snapshotText = documentRepository.loadHistoryContent(entry) ?: return@launch
                 val result = withContext(Dispatchers.Default) {
-                    LineDiff.compute(currentText, versionText)
+                    LineDiff.compute(currentText, snapshotText)
                 }
                 _viewState.update {
                     it.copy(
-                        versionPreview = VersionPreviewState(
-                            version = version,
-                            rows = result.rows,
-                            truncated = result.truncated,
+                        historyPreview = FileHistoryPreviewState(
+                            entry = entry,
+                            diff = result,
                         )
                     )
                 }
@@ -321,13 +332,17 @@ internal class EditorViewModel @Inject constructor(
         }
     }
 
-    fun onVersionPreviewDismissed() {
+    fun onFileHistoryPreviewDismissed() {
         _viewState.update {
-            it.copy(versionPreview = null)
+            it.copy(historyPreview = null)
         }
     }
 
-    fun onVersionRestoreClicked(version: VersionModel) {
+    fun onHistoryRestoreClicked(entry: FileHistoryEntry) {
+        if (historyRestoring) {
+            return
+        }
+        historyRestoring = true
         viewModelScope.launch {
             try {
                 if (selectedPosition !in documents.indices) {
@@ -337,7 +352,7 @@ internal class EditorViewModel @Inject constructor(
                 val content = state.content ?: return@launch
                 val document = state.document
 
-                documentRepository.restoreVersion(document, content, version)
+                documentRepository.restoreFileHistory(document, content, entry)
                 documentRepository.refreshDocument(document)
 
                 val updatedDocument = document.copy(
@@ -358,38 +373,40 @@ internal class EditorViewModel @Inject constructor(
                 _viewState.update {
                     it.copy(
                         documents = documents,
-                        versionHistory = null,
-                        versionPreview = null,
+                        fileHistory = null,
+                        historyPreview = null,
                     )
                 }
 
                 loadDocument(updatedDocument, fromUser = false)
 
-                val message = stringProvider.getString(R.string.editor_versions_restored)
+                val message = stringProvider.getString(R.string.editor_history_restored)
                 _viewEvent.send(ViewEvent.Toast(message))
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
                 Timber.e(e, e.message)
                 _viewEvent.send(ViewEvent.Toast(e.message.orEmpty()))
+            } finally {
+                historyRestoring = false
             }
         }
     }
 
-    fun onVersionDeleteClicked(version: VersionModel) {
+    fun onHistoryDeleteClicked(entry: FileHistoryEntry) {
         viewModelScope.launch {
             try {
                 if (selectedPosition !in documents.indices) {
                     return@launch
                 }
-                documentRepository.deleteVersion(version)
+                documentRepository.deleteFileHistoryEntry(entry)
                 val document = documents[selectedPosition].document
-                val versions = documentRepository.loadVersions(document)
+                val entries = documentRepository.loadFileHistory(document)
                 _viewState.update {
                     it.copy(
-                        versionHistory = versions,
-                        versionPreview = it.versionPreview?.takeIf { preview ->
-                            preview.version.id != version.id
+                        fileHistory = entries,
+                        historyPreview = it.historyPreview?.takeIf { preview ->
+                            preview.entry.id != entry.id
                         },
                     )
                 }
@@ -402,19 +419,19 @@ internal class EditorViewModel @Inject constructor(
         }
     }
 
-    fun onVersionPinClicked(version: VersionModel, pinned: Boolean) {
+    fun onHistoryPinClicked(entry: FileHistoryEntry, pinned: Boolean) {
         viewModelScope.launch {
             try {
-                documentRepository.pinVersion(version, pinned)
-                val versions = _viewState.value.versionHistory.orEmpty().map {
-                    if (it.id == version.id) it.copy(pinned = pinned) else it
+                documentRepository.pinFileHistoryEntry(entry, pinned)
+                val entries = _viewState.value.fileHistory.orEmpty().map {
+                    if (it.id == entry.id) it.copy(pinned = pinned) else it
                 }
                 _viewState.update { state ->
                     state.copy(
-                        versionHistory = versions,
-                        versionPreview = state.versionPreview?.let { preview ->
-                            if (preview.version.id == version.id) {
-                                preview.copy(version = preview.version.copy(pinned = pinned))
+                        fileHistory = entries,
+                        historyPreview = state.historyPreview?.let { preview ->
+                            if (preview.entry.id == entry.id) {
+                                preview.copy(entry = preview.entry.copy(pinned = pinned))
                             } else {
                                 preview
                             }
@@ -430,31 +447,31 @@ internal class EditorViewModel @Inject constructor(
         }
     }
 
-    fun onVersionExportClicked(version: VersionModel) {
+    fun onHistoryExportClicked(entry: FileHistoryEntry) {
         viewModelScope.launch {
             if (selectedPosition !in documents.indices) {
                 return@launch
             }
-            exportingVersion = version
+            exportingEntry = entry
             val fileName = documents[selectedPosition].document.displayName
                 .ifEmpty { defaultFileName() }
-            _viewEvent.send(EditorViewEvent.ExportVersionContract(version.id, fileName))
+            _viewEvent.send(EditorViewEvent.ExportFileHistoryContract(entry.id, fileName))
         }
     }
 
-    fun onVersionExportSelected(versionId: Long, fileUri: Uri) {
+    fun onHistoryExportSelected(entryId: Long, fileUri: Uri) {
         viewModelScope.launch {
             try {
                 if (selectedPosition !in documents.indices) {
                     return@launch
                 }
-                val version = exportingVersion?.takeIf { it.id == versionId }
-                exportingVersion = null
-                if (version == null) {
+                val entry = exportingEntry?.takeIf { it.id == entryId }
+                exportingEntry = null
+                if (entry == null) {
                     return@launch
                 }
                 val document = documents[selectedPosition].document
-                documentRepository.exportVersion(document, version, fileUri)
+                documentRepository.exportFileHistory(document, entry, fileUri)
                 val message = stringProvider.getString(R.string.editor_toast_file_saved)
                 _viewEvent.send(ViewEvent.Toast(message))
             } catch (e: CancellationException) {
@@ -816,6 +833,28 @@ internal class EditorViewModel @Inject constructor(
 
         val currentSearch = documents[selectedPosition].searchState ?: return
         val updatedSearch = currentSearch.copy(regex = !currentSearch.regex)
+
+        documents = documents.mapSelected { state ->
+            state.copy(searchState = updatedSearch)
+        }
+
+        _viewState.update {
+            it.copy(documents = documents)
+        }
+
+        viewModelScope.launch {
+            val command = EditorCommand.Find(updatedSearch)
+            _viewEvent.send(EditorViewEvent.Command(command))
+        }
+    }
+
+    fun onDotAllClicked() {
+        if (selectedPosition !in documents.indices) {
+            return
+        }
+
+        val currentSearch = documents[selectedPosition].searchState ?: return
+        val updatedSearch = currentSearch.copy(dotAll = !currentSearch.dotAll)
 
         documents = documents.mapSelected { state ->
             state.copy(searchState = updatedSearch)
@@ -1388,7 +1427,7 @@ internal class EditorViewModel @Inject constructor(
                     documentRepository.saveDocument(
                         document = updatedDocument,
                         content = content,
-                        origin = VersionOrigin.AUTOSAVE,
+                        origin = FileHistoryOrigin.AUTOSAVE,
                     )
                 } else {
                     documentRepository.cacheDocument(updatedDocument, content)
@@ -1515,7 +1554,7 @@ internal class EditorViewModel @Inject constructor(
         }
     }
 
-    private fun onVersionRestored(fileUri: String) {
+    private fun onFileHistoryRestored(fileUri: String) {
         viewModelScope.launch {
             try {
                 val index = documents.indexOfFile(fileUri)
@@ -1526,10 +1565,10 @@ internal class EditorViewModel @Inject constructor(
                 val state = documents[index]
                 if (state.document.modified && state.content != null) {
                     /** Keep unsaved changes so the restore never loses them */
-                    documentRepository.captureVersion(
+                    documentRepository.captureFileHistory(
                         document = state.document,
                         content = state.content,
-                        origin = VersionOrigin.RESTORE_BACKUP,
+                        origin = FileHistoryOrigin.RESTORE_BACKUP,
                     )
                 }
 
@@ -1606,7 +1645,7 @@ internal class EditorViewModel @Inject constructor(
                                 documentRepository.saveDocument(
                                     document = updatedDocument,
                                     content = state.content,
-                                    origin = VersionOrigin.AUTOSAVE,
+                                    origin = FileHistoryOrigin.AUTOSAVE,
                                 )
                             } else {
                                 documentRepository.cacheDocument(updatedDocument, state.content)
@@ -1743,8 +1782,8 @@ internal class EditorViewModel @Inject constructor(
                             onFileDeleted(event.fileModel)
                         }
 
-                        is EditorApiEvent.VersionRestored -> {
-                            onVersionRestored(event.fileUri)
+                        is EditorApiEvent.FileHistoryRestored -> {
+                            onFileHistoryRestored(event.fileUri)
                         }
                     }
                 }

@@ -43,6 +43,7 @@ class MigrationTest {
             Migrations.MIGRATION_4_5,
             Migrations.MIGRATION_5_6,
             Migrations.MIGRATION_6_7,
+            Migrations.MIGRATION_7_8,
         )
     }
 
@@ -227,6 +228,38 @@ class MigrationTest {
                     assertEquals(0, columnValue)
                 } while (cursor.moveToNext())
             }
+        }
+    }
+
+    @Test
+    fun migrate7To8() {
+        // Given
+        helper.createDatabase(TEST_DB, 7).apply {
+            val values = ContentValues().apply {
+                put("file_key", "12345")
+                put("file_uri", "file:///storage/emulated/0/Documents/Test.txt")
+                put("filesystem_uuid", "local")
+                put("display_name", "Test.txt")
+                put("created_at", 0L)
+                put("size_bytes", 0L)
+                put("content_hash", "hash")
+                put("storage_name", "snapshot.snap")
+                put("origin", "SAVE")
+            }
+            insert("tbl_file_versions", SQLiteDatabase.CONFLICT_REPLACE, values)
+            close()
+        }
+
+        // When
+        val db = helper.runMigrationsAndValidate(TEST_DB, 8, true, Migrations.MIGRATION_7_8)
+
+        // Then
+        db.query("SELECT name FROM sqlite_master WHERE type='table' AND name='tbl_file_versions'")
+            .use { cursor ->
+                assertFalse(cursor.moveToFirst())
+            }
+        db.query("SELECT * FROM `${Tables.FILE_HISTORY}`").use { cursor ->
+            assertEquals(0, cursor.count)
         }
     }
 }

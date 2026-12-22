@@ -25,5 +25,5 @@ sealed class EditorApiEvent {
     data class OpenFileUri(val fileUri: Uri, val grantFlags: Int = 0) : EditorApiEvent()
     data class RenameFile(val fileModel: FileModel, val newName: String) : EditorApiEvent()
     data class DeleteFile(val fileModel: FileModel) : EditorApiEvent()
-    data class VersionRestored(val fileUri: String) : EditorApiEvent()
+    data class FileHistoryRestored(val fileUri: String) : EditorApiEvent()
 }

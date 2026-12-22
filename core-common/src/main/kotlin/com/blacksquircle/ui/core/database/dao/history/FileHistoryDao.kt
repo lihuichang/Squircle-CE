@@ -14,63 +14,71 @@
  * limitations under the License.
  */
 
-package com.blacksquircle.ui.core.database.dao.version
+package com.blacksquircle.ui.core.database.dao.history
 
 import androidx.room.Dao
 import androidx.room.Insert
 import androidx.room.Query
 import androidx.room.Update
-import com.blacksquircle.ui.core.database.entity.version.FileVersionEntity
+import com.blacksquircle.ui.core.database.entity.history.FileHistoryEntity
 import com.blacksquircle.ui.core.database.utils.Tables
 
 @Dao
-interface FileVersionDao {
+interface FileHistoryDao {
 
     @Query(
-        "SELECT * FROM `${Tables.FILE_VERSIONS}` " +
+        "SELECT * FROM `${Tables.FILE_HISTORY}` " +
             "WHERE `file_key` = :fileKey ORDER BY `created_at` DESC, `id` DESC"
     )
-    suspend fun loadAll(fileKey: String): List<FileVersionEntity>
+    suspend fun loadAll(fileKey: String): List<FileHistoryEntity>
 
     @Query(
-        "SELECT * FROM `${Tables.FILE_VERSIONS}` " +
+        "SELECT * FROM `${Tables.FILE_HISTORY}` " +
             "WHERE `file_key` = :fileKey ORDER BY `created_at` DESC, `id` DESC LIMIT 1"
     )
-    suspend fun loadLatest(fileKey: String): FileVersionEntity?
+    suspend fun loadLatest(fileKey: String): FileHistoryEntity?
 
     @Query(
-        "SELECT * FROM `${Tables.FILE_VERSIONS}` " +
+        "SELECT * FROM `${Tables.FILE_HISTORY}` " +
             "WHERE `file_key` = :fileKey AND `origin` = 'AUTOSAVE' " +
             "ORDER BY `created_at` DESC, `id` DESC LIMIT 1"
     )
-    suspend fun loadLatestAutosave(fileKey: String): FileVersionEntity?
+    suspend fun loadLatestAutosave(fileKey: String): FileHistoryEntity?
 
-    @Query("SELECT * FROM `${Tables.FILE_VERSIONS}` WHERE `id` = :id")
-    suspend fun load(id: Long): FileVersionEntity?
+    @Query("SELECT * FROM `${Tables.FILE_HISTORY}` WHERE `id` = :id")
+    suspend fun load(id: Long): FileHistoryEntity?
 
     @Query(
-        "SELECT * FROM `${Tables.FILE_VERSIONS}` " +
+        "SELECT * FROM `${Tables.FILE_HISTORY}` " +
             "ORDER BY `file_key` ASC, `created_at` DESC, `id` DESC"
     )
-    suspend fun loadAllVersions(): List<FileVersionEntity>
+    suspend fun loadAllEntries(): List<FileHistoryEntity>
 
-    @Query("SELECT COALESCE(SUM(`size_bytes`), 0) FROM `${Tables.FILE_VERSIONS}`")
+    @Query("SELECT COALESCE(SUM(`size_bytes`), 0) FROM `${Tables.FILE_HISTORY}`")
     suspend fun totalSize(): Long
 
+    /** Files that have a single snapshot and none of them is pinned. */
+    @Query(
+        "SELECT `file_key` FROM `${Tables.FILE_HISTORY}` " +
+            "GROUP BY `file_key` " +
+            "HAVING COUNT(*) = 1 AND SUM(CASE WHEN `pinned` = 1 THEN 1 ELSE 0 END) = 0"
+    )
+    suspend fun loadSingleEntryFileKeys(): List<String>
+
     @Insert
-    suspend fun insert(entity: FileVersionEntity): Long
+    suspend fun insert(entity: FileHistoryEntity): Long
 
     @Update
-    suspend fun update(entity: FileVersionEntity)
+    suspend fun update(entity: FileHistoryEntity)
 
-    @Query("DELETE FROM `${Tables.FILE_VERSIONS}` WHERE `id` = :id")
+    @Query("DELETE FROM `${Tables.FILE_HISTORY}` WHERE `id` = :id")
     suspend fun delete(id: Long)
 
-    @Query("DELETE FROM `${Tables.FILE_VERSIONS}`")
+    @Query("DELETE FROM `${Tables.FILE_HISTORY}`")
     suspend fun deleteAll()
 
     @Query(
-        "UPDATE `${Tables.FILE_VERSIONS}` SET " +
+        "UPDATE `${Tables.FILE_HISTORY}` SET " +
             "`file_key` = :newFileKey, " +
             "`file_uri` = :newFileUri, " +
             "`filesystem_uuid` = :newFilesystemUuid, " +

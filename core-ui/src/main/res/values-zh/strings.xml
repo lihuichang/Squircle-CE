@@ -28,4 +28,21 @@
     <string name="common_grant_access">授予访问权限</string>
     <string name="common_access_denied_dialog_title">没有存储空间访问权限</string>
     <string name="common_access_denied_dialog_message">为了能正常编写代码，必须授予存储权限</string>
+
+    <string name="relative_time_now">刚刚</string>
+    <plurals name="relative_time_minutes">
+        <item quantity="other">%1$d 分钟前</item>
+    </plurals>
+    <plurals name="relative_time_hours">
+        <item quantity="other">%1$d 小时前</item>
+    </plurals>
+    <plurals name="relative_time_days">
+        <item quantity="other">%1$d 天前</item>
+    </plurals>
+    <plurals name="relative_time_months">
+        <item quantity="other">%1$d 个月前</item>
+    </plurals>
+    <plurals name="relative_time_years">
+        <item quantity="other">%1$d 年前</item>
+    </plurals>
 </resources>

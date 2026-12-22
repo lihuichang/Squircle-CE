@@ -14,18 +14,14 @@
  * limitations under the License.
  */
 
-package com.blacksquircle.ui.feature.editor.api.interactor
+package com.blacksquircle.ui.feature.settings.ui.history
 
-import com.blacksquircle.ui.feature.editor.api.versions.VersionDiff
+import androidx.compose.runtime.Immutable
+import com.blacksquircle.ui.core.history.FileHistoryEntry
+import com.blacksquircle.ui.feature.editor.api.diff.HistoryDiff
 
-/**
- * File version operations that require access to the original filesystem.
- */
-interface VersionInteractor {
-
-    /** Compares the saved version with the current file content. */
-    suspend fun previewVersion(versionId: Long): VersionDiff
-
-    /** Writes the saved version back to the file and keeps a backup of the current content. */
-    suspend fun restoreVersion(versionId: Long)
-}
+@Immutable
+internal data class FileHistoryPreviewState(
+    val entry: FileHistoryEntry,
+    val diff: HistoryDiff,
+)

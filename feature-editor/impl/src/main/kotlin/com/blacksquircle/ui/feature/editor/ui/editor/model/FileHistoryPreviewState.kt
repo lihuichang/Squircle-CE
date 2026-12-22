@@ -17,12 +17,11 @@
 package com.blacksquircle.ui.feature.editor.ui.editor.model
 
 import androidx.compose.runtime.Immutable
-import com.blacksquircle.ui.core.versions.VersionModel
-import com.blacksquircle.ui.feature.editor.api.versions.DiffRow
+import com.blacksquircle.ui.core.history.FileHistoryEntry
+import com.blacksquircle.ui.feature.editor.api.diff.HistoryDiff
 
 @Immutable
-internal data class VersionPreviewState(
-    val version: VersionModel,
-    val rows: List<DiffRow>,
-    val truncated: Boolean,
+internal data class FileHistoryPreviewState(
+    val entry: FileHistoryEntry,
+    val diff: HistoryDiff,
 )

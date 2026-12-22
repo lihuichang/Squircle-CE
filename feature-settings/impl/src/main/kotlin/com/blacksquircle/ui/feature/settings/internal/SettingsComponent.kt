@@ -29,7 +29,7 @@ import com.blacksquircle.ui.feature.settings.ui.files.FilesHeaderViewModel
 import com.blacksquircle.ui.feature.settings.ui.git.GitHeaderViewModel
 import com.blacksquircle.ui.feature.settings.ui.header.HeaderListViewModel
 import com.blacksquircle.ui.feature.settings.ui.terminal.TerminalHeaderViewModel
-import com.blacksquircle.ui.feature.settings.ui.versions.VersionHistoryViewModel
+import com.blacksquircle.ui.feature.settings.ui.history.FileHistoryViewModel
 import com.blacksquircle.ui.feature.terminal.api.internal.TerminalApi
 import com.blacksquircle.ui.feature.terminal.api.internal.provideTerminalApi
 import com.blacksquircle.ui.navigation.api.internal.NavigationApi
@@ -58,7 +58,7 @@ internal interface SettingsComponent {
     fun inject(factory: TerminalHeaderViewModel.Factory)
     fun inject(factory: GitHeaderViewModel.Factory)
     fun inject(factory: AboutHeaderViewModel.Factory)
-    fun inject(factory: VersionHistoryViewModel.Factory)
+    fun inject(factory: FileHistoryViewModel.Factory)
 
     @Component.Factory
     interface Factory {

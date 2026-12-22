@@ -32,9 +32,11 @@ internal fun FindMenu(
     onDismiss: () -> Unit,
     modifier: Modifier = Modifier,
     regex: Boolean = false,
+    dotAll: Boolean = false,
     matchCase: Boolean = false,
     wordsOnly: Boolean = false,
     onRegexClicked: () -> Unit = {},
+    onDotAllClicked: () -> Unit = {},
     onMatchCaseClicked: () -> Unit = {},
     onWordsOnlyClicked: () -> Unit = {},
 ) {
@@ -57,6 +59,18 @@ internal fun FindMenu(
                 )
             }
         )
+        if (regex) {
+            PopupMenuItem(
+                title = stringResource(R.string.editor_menu_find_dot_all),
+                onClick = onDotAllClicked,
+                trailing = {
+                    CheckBox(
+                        checked = dotAll,
+                        onClick = onDotAllClicked,
+                    )
+                }
+            )
+        }
         PopupMenuItem(
             title = stringResource(R.string.editor_menu_find_match_case),
             onClick = onMatchCaseClicked,

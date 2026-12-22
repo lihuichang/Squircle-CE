@@ -14,7 +14,7 @@
  * limitations under the License.
  */
 
-package com.blacksquircle.ui.core.database.entity.version
+package com.blacksquircle.ui.core.database.entity.history
 
 import androidx.room.ColumnInfo
 import androidx.room.Entity
@@ -23,15 +23,15 @@ import androidx.room.PrimaryKey
 import com.blacksquircle.ui.core.database.utils.Tables
 
 @Entity(
-    tableName = Tables.FILE_VERSIONS,
+    tableName = Tables.FILE_HISTORY,
     indices = [
         Index(
-            name = "index_tbl_file_versions_file_key_created_at",
+            name = "index_tbl_file_history_file_key_created_at",
             value = ["file_key", "created_at"],
         )
     ],
 )
-data class FileVersionEntity(
+data class FileHistoryEntity(
     @PrimaryKey(autoGenerate = true)
     @ColumnInfo(name = "id")
     val id: Long = 0,

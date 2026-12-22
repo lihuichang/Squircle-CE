@@ -72,9 +72,9 @@ object Directories {
         return directory
     }
 
-    /** /data/data/com.blacksquircle.ui/files/versions */
-    fun versionsDir(context: Context): File {
-        val directory = File(context.filesDir, "versions")
+    /** /data/data/com.blacksquircle.ui/files/file_history */
+    fun fileHistoryDir(context: Context): File {
+        val directory = File(context.filesDir, "file_history")
         if (!directory.exists()) {
             directory.mkdirs()
         }

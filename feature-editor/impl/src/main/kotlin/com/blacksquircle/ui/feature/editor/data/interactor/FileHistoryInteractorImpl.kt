@@ -17,14 +17,14 @@
 package com.blacksquircle.ui.feature.editor.data.interactor
 
 import com.blacksquircle.ui.core.database.dao.document.DocumentDao
+import com.blacksquircle.ui.core.history.FileHistoryOrigin
+import com.blacksquircle.ui.core.history.FileHistoryStore
 import com.blacksquircle.ui.core.provider.coroutine.DispatcherProvider
 import com.blacksquircle.ui.core.settings.SettingsManager
-import com.blacksquircle.ui.core.versions.VersionOrigin
-import com.blacksquircle.ui.core.versions.VersionStore
+import com.blacksquircle.ui.feature.editor.api.diff.HistoryDiff
+import com.blacksquircle.ui.feature.editor.api.diff.LineDiff
 import com.blacksquircle.ui.feature.editor.api.interactor.EditorInteractor
-import com.blacksquircle.ui.feature.editor.api.interactor.VersionInteractor
-import com.blacksquircle.ui.feature.editor.api.versions.LineDiff
-import com.blacksquircle.ui.feature.editor.api.versions.VersionDiff
+import com.blacksquircle.ui.feature.editor.api.interactor.FileHistoryInteractor
 import com.blacksquircle.ui.feature.editor.data.extensions.fileParamsForOpening
 import com.blacksquircle.ui.feature.editor.data.extensions.fileParamsForSaving
 import com.blacksquircle.ui.feature.editor.data.manager.CacheManager
@@ -35,75 +35,75 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.withContext
 import timber.log.Timber
 
-internal class VersionInteractorImpl(
+internal class FileHistoryInteractorImpl(
     private val dispatcherProvider: DispatcherProvider,
     private val settingsManager: SettingsManager,
-    private val versionStore: VersionStore,
+    private val fileHistoryStore: FileHistoryStore,
     private val filesystemFactory: FilesystemFactory,
     private val documentDao: DocumentDao,
     private val cacheManager: CacheManager,
     private val editorInteractor: EditorInteractor,
-) : VersionInteractor {
+) : FileHistoryInteractor {
 
-    override suspend fun previewVersion(versionId: Long): VersionDiff {
+    override suspend fun previewFileHistory(entryId: Long): HistoryDiff {
         return withContext(dispatcherProvider.io()) {
-            val version = versionStore.loadVersion(versionId)
-                ?: throw IllegalStateException("Version is missing")
-            val versionText = versionStore.loadContent(version)
-                ?: throw IllegalStateException("Version content is missing")
+            val entry = fileHistoryStore.loadEntry(entryId)
+                ?: throw IllegalStateException("History entry is missing")
+            val snapshotText = fileHistoryStore.loadContent(entry)
+                ?: throw IllegalStateException("History snapshot is missing")
             val currentText = loadFileText(
-                filesystemUuid = version.filesystemUuid,
-                fileUri = version.fileUri,
-                displayName = version.displayName,
+                filesystemUuid = entry.filesystemUuid,
+                fileUri = entry.fileUri,
+                displayName = entry.displayName,
             ).orEmpty()
-            LineDiff.compute(currentText, versionText)
+            LineDiff.compute(currentText, snapshotText)
         }
     }
 
-    override suspend fun restoreVersion(versionId: Long) {
+    override suspend fun restoreFileHistory(entryId: Long) {
         withContext(dispatcherProvider.io()) {
             try {
-                val version = versionStore.loadVersion(versionId)
-                    ?: throw IllegalStateException("Version is missing")
-                val versionText = versionStore.loadContent(version)
-                    ?: throw IllegalStateException("Version content is missing")
+                val entry = fileHistoryStore.loadEntry(entryId)
+                    ?: throw IllegalStateException("History entry is missing")
+                val snapshotText = fileHistoryStore.loadContent(entry)
+                    ?: throw IllegalStateException("History snapshot is missing")
 
                 /** Keep the previous file content so the restore itself can be rolled back */
                 val currentText = loadFileText(
-                    filesystemUuid = version.filesystemUuid,
-                    fileUri = version.fileUri,
-                    displayName = version.displayName,
+                    filesystemUuid = entry.filesystemUuid,
+                    fileUri = entry.fileUri,
+                    displayName = entry.displayName,
                 )
                 if (currentText != null) {
-                    versionStore.capture(
-                        filesystemUuid = version.filesystemUuid,
-                        fileUri = version.fileUri,
-                        displayName = version.displayName,
+                    fileHistoryStore.capture(
+                        filesystemUuid = entry.filesystemUuid,
+                        fileUri = entry.fileUri,
+                        displayName = entry.displayName,
                         text = currentText,
-                        origin = VersionOrigin.RESTORE_BACKUP,
+                        origin = FileHistoryOrigin.RESTORE_BACKUP,
                     )
                 }
 
-                val filesystem = filesystemFactory.create(version.filesystemUuid)
+                val filesystem = filesystemFactory.create(entry.filesystemUuid)
                 val fileModel = FileModel(
-                    fileUri = version.fileUri,
-                    filesystemUuid = version.filesystemUuid,
-                    name = version.displayName,
+                    fileUri = entry.fileUri,
+                    filesystemUuid = entry.filesystemUuid,
+                    name = entry.displayName,
                 )
                 val fileParams = settingsManager.fileParamsForSaving()
-                filesystem.saveFile(fileModel, versionText, fileParams)
+                filesystem.saveFile(fileModel, snapshotText, fileParams)
 
-                versionStore.capture(
-                    filesystemUuid = version.filesystemUuid,
-                    fileUri = version.fileUri,
-                    displayName = version.displayName,
-                    text = versionText,
-                    origin = VersionOrigin.RESTORE,
+                fileHistoryStore.capture(
+                    filesystemUuid = entry.filesystemUuid,
+                    fileUri = entry.fileUri,
+                    displayName = entry.displayName,
+                    text = snapshotText,
+                    origin = FileHistoryOrigin.RESTORE,
                 )
 
                 /** Keep the open editor in sync, its cached content is outdated now */
                 try {
-                    documentDao.load(version.fileUri)?.let { entity ->
+                    documentDao.load(entry.fileUri)?.let { entity ->
                         documentDao.updateProperties(
                             uuid = entity.uuid,
                             modified = false,
@@ -119,11 +119,11 @@ internal class VersionInteractorImpl(
                 } catch (e: Exception) {
                     Timber.e(e, "Failed to sync restored file with the editor")
                 }
-                editorInteractor.notifyVersionRestored(version.fileUri)
+                editorInteractor.notifyFileHistoryRestored(entry.fileUri)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                Timber.e(e, "Failed to restore file version")
+                Timber.e(e, "Failed to restore file history entry")
                 throw e
             }
         }

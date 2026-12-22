@@ -29,8 +29,8 @@ android {
 
     defaultConfig {
         applicationId = "com.blacksquircle.ui"
-        versionCode = 10039
-        versionName = "2026.12.21"
+        versionCode = 10040
+        versionName = "2026.12.22"
     }
     compileOptions {
         isCoreLibraryDesugaringEnabled = true

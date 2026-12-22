@@ -14,11 +14,11 @@
  * limitations under the License.
  */
 
-package com.blacksquircle.ui.core.versions
+package com.blacksquircle.ui.core.history
 
-import com.blacksquircle.ui.core.database.entity.version.FileVersionEntity
+import com.blacksquircle.ui.core.database.entity.history.FileHistoryEntity
 
-data class VersionModel(
+data class FileHistoryEntry(
     val id: Long,
     val fileKey: String,
     val fileUri: String,
@@ -28,22 +28,22 @@ data class VersionModel(
     val sizeBytes: Long,
     val contentHash: String,
     val storageName: String,
-    val origin: VersionOrigin,
+    val origin: FileHistoryOrigin,
     val pinned: Boolean,
     val label: String?,
 )
 
-data class VersionGroupModel(
+data class FileHistoryGroup(
     val fileKey: String,
     val fileUri: String,
     val filesystemUuid: String,
     val displayName: String,
-    val versionCount: Int,
+    val entryCount: Int,
     val sizeBytes: Long,
     val lastSavedAt: Long,
 )
 
-enum class VersionOrigin {
+enum class FileHistoryOrigin {
     OPEN,
     SAVE,
     SAVE_AS,
@@ -52,8 +52,8 @@ enum class VersionOrigin {
     RESTORE_BACKUP,
 }
 
-internal fun FileVersionEntity.toModel(): VersionModel {
-    return VersionModel(
+internal fun FileHistoryEntity.toModel(): FileHistoryEntry {
+    return FileHistoryEntry(
         id = id,
         fileKey = fileKey,
         fileUri = fileUri,
@@ -63,7 +63,7 @@ internal fun FileVersionEntity.toModel(): VersionModel {
         sizeBytes = sizeBytes,
         contentHash = contentHash,
         storageName = storageName,
-        origin = VersionOrigin.entries.firstOrNull { it.name == origin } ?: VersionOrigin.SAVE,
+        origin = FileHistoryOrigin.entries.firstOrNull { it.name == origin } ?: FileHistoryOrigin.SAVE,
         pinned = pinned,
         label = label,
     )

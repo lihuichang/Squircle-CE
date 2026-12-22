@@ -85,16 +85,18 @@ class SettingsManager(private val context: Context) {
         const val KEY_TERMINAL_CURSOR_BLINKING = "terminal_cursor_blinking"
         const val KEY_TERMINAL_KEEP_SCREEN_ON = "terminal_keep_screen_on"
 
-        // Version History
-        const val KEY_VERSION_MAX_COUNT = "version_max_count"
-        const val KEY_VERSION_MAX_TOTAL_SIZE_MB = "version_max_total_size_mb"
-        const val KEY_VERSION_MAX_FILE_SIZE_MB = "version_max_file_size_mb"
-        const val KEY_VERSION_AUTOSAVE_INTERVAL_MIN = "version_autosave_interval_min"
+        // File History
+        const val KEY_FILE_HISTORY_MAX_COUNT = "file_history_max_count"
+        const val KEY_FILE_HISTORY_MAX_TOTAL_SIZE_MB = "file_history_max_total_size_mb"
+        const val KEY_FILE_HISTORY_MAX_FILE_SIZE_MB = "file_history_max_file_size_mb"
+        const val KEY_FILE_HISTORY_AUTOSAVE_INTERVAL_MIN = "file_history_autosave_interval_min"
+        const val KEY_FILE_HISTORY_DIFF_CONTEXT = "file_history_diff_context"
 
-        const val DEFAULT_VERSION_MAX_COUNT = 20
-        const val DEFAULT_VERSION_MAX_TOTAL_SIZE_MB = 100
-        const val DEFAULT_VERSION_MAX_FILE_SIZE_MB = 2
-        const val DEFAULT_VERSION_AUTOSAVE_INTERVAL_MIN = 5
+        const val DEFAULT_FILE_HISTORY_MAX_COUNT = 20
+        const val DEFAULT_FILE_HISTORY_MAX_TOTAL_SIZE_MB = 100
+        const val DEFAULT_FILE_HISTORY_MAX_FILE_SIZE_MB = 2
+        const val DEFAULT_FILE_HISTORY_AUTOSAVE_INTERVAL_MIN = 5
+        const val DEFAULT_FILE_HISTORY_DIFF_CONTEXT = 3
 
         // Git
         const val KEY_GIT_CREDENTIALS_USERNAME = "git_credentials_username"
@@ -233,18 +235,21 @@ class SettingsManager(private val context: Context) {
         get() = sharedPreferences.getBoolean(KEY_TERMINAL_KEEP_SCREEN_ON, false)
         set(value) = sharedPreferences.edit().putBoolean(KEY_TERMINAL_KEEP_SCREEN_ON, value).apply()
 
-    var versionMaxCount: Int
-        get() = sharedPreferences.getInt(KEY_VERSION_MAX_COUNT, DEFAULT_VERSION_MAX_COUNT)
-        set(value) = sharedPreferences.edit().putInt(KEY_VERSION_MAX_COUNT, value).apply()
-    var versionMaxTotalSizeMb: Int
-        get() = sharedPreferences.getInt(KEY_VERSION_MAX_TOTAL_SIZE_MB, DEFAULT_VERSION_MAX_TOTAL_SIZE_MB)
-        set(value) = sharedPreferences.edit().putInt(KEY_VERSION_MAX_TOTAL_SIZE_MB, value).apply()
-    var versionMaxFileSizeMb: Int
-        get() = sharedPreferences.getInt(KEY_VERSION_MAX_FILE_SIZE_MB, DEFAULT_VERSION_MAX_FILE_SIZE_MB)
-        set(value) = sharedPreferences.edit().putInt(KEY_VERSION_MAX_FILE_SIZE_MB, value).apply()
-    var versionAutosaveIntervalMin: Int
-        get() = sharedPreferences.getInt(KEY_VERSION_AUTOSAVE_INTERVAL_MIN, DEFAULT_VERSION_AUTOSAVE_INTERVAL_MIN)
-        set(value) = sharedPreferences.edit().putInt(KEY_VERSION_AUTOSAVE_INTERVAL_MIN, value).apply()
+    var fileHistoryMaxCount: Int
+        get() = sharedPreferences.getInt(KEY_FILE_HISTORY_MAX_COUNT, DEFAULT_FILE_HISTORY_MAX_COUNT)
+        set(value) = sharedPreferences.edit().putInt(KEY_FILE_HISTORY_MAX_COUNT, value).apply()
+    var fileHistoryMaxTotalSizeMb: Int
+        get() = sharedPreferences.getInt(KEY_FILE_HISTORY_MAX_TOTAL_SIZE_MB, DEFAULT_FILE_HISTORY_MAX_TOTAL_SIZE_MB)
+        set(value) = sharedPreferences.edit().putInt(KEY_FILE_HISTORY_MAX_TOTAL_SIZE_MB, value).apply()
+    var fileHistoryMaxFileSizeMb: Int
+        get() = sharedPreferences.getInt(KEY_FILE_HISTORY_MAX_FILE_SIZE_MB, DEFAULT_FILE_HISTORY_MAX_FILE_SIZE_MB)
+        set(value) = sharedPreferences.edit().putInt(KEY_FILE_HISTORY_MAX_FILE_SIZE_MB, value).apply()
+    var fileHistoryAutosaveIntervalMin: Int
+        get() = sharedPreferences.getInt(KEY_FILE_HISTORY_AUTOSAVE_INTERVAL_MIN, DEFAULT_FILE_HISTORY_AUTOSAVE_INTERVAL_MIN)
+        set(value) = sharedPreferences.edit().putInt(KEY_FILE_HISTORY_AUTOSAVE_INTERVAL_MIN, value).apply()
+    var fileHistoryDiffContext: Int
+        get() = sharedPreferences.getInt(KEY_FILE_HISTORY_DIFF_CONTEXT, DEFAULT_FILE_HISTORY_DIFF_CONTEXT)
+        set(value) = sharedPreferences.edit().putInt(KEY_FILE_HISTORY_DIFF_CONTEXT, value).apply()
 
     var gitCredentialsUsername: String
         get() = sharedPreferences.getString(KEY_GIT_CREDENTIALS_USERNAME, "") ?: ""

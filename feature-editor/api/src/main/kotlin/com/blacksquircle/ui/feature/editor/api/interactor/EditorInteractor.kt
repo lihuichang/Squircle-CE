@@ -29,5 +29,5 @@ interface EditorInteractor {
     suspend fun openFileUri(fileUri: Uri, grantFlags: Int = 0)
     suspend fun renameFile(fileModel: FileModel, newName: String)
     suspend fun deleteFile(fileModel: FileModel)
-    suspend fun notifyVersionRestored(fileUri: String)
+    suspend fun notifyFileHistoryRestored(fileUri: String)
 }

@@ -14,18 +14,18 @@
  * limitations under the License.
  */
 
-package com.blacksquircle.ui.feature.settings.ui.versions
+package com.blacksquircle.ui.feature.settings.ui.history
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
+import com.blacksquircle.ui.core.history.FileHistoryEntry
+import com.blacksquircle.ui.core.history.FileHistoryGroup
+import com.blacksquircle.ui.core.history.FileHistoryStore
 import com.blacksquircle.ui.core.mvi.ViewEvent
 import com.blacksquircle.ui.core.provider.resources.StringProvider
 import com.blacksquircle.ui.core.settings.SettingsManager
-import com.blacksquircle.ui.core.versions.VersionGroupModel
-import com.blacksquircle.ui.core.versions.VersionModel
-import com.blacksquircle.ui.core.versions.VersionStore
-import com.blacksquircle.ui.feature.editor.api.interactor.VersionInteractor
+import com.blacksquircle.ui.feature.editor.api.interactor.FileHistoryInteractor
 import com.blacksquircle.ui.feature.settings.R
 import com.blacksquircle.ui.navigation.api.Navigator
 import kotlinx.coroutines.CancellationException
@@ -40,22 +40,22 @@ import timber.log.Timber
 import javax.inject.Inject
 import javax.inject.Provider
 
-internal class VersionHistoryViewModel @Inject constructor(
+internal class FileHistoryViewModel @Inject constructor(
     private val stringProvider: StringProvider,
     private val settingsManager: SettingsManager,
-    private val versionStore: VersionStore,
-    private val versionInteractor: VersionInteractor,
+    private val fileHistoryStore: FileHistoryStore,
+    private val fileHistoryInteractor: FileHistoryInteractor,
     private val navigator: Navigator,
 ) : ViewModel() {
 
-    private val _viewState = MutableStateFlow(VersionHistoryViewState())
-    val viewState: StateFlow<VersionHistoryViewState> = _viewState.asStateFlow()
+    private val _viewState = MutableStateFlow(FileHistoryViewState())
+    val viewState: StateFlow<FileHistoryViewState> = _viewState.asStateFlow()
 
     private val _viewEvent = Channel<ViewEvent>(Channel.BUFFERED)
     val viewEvent: Flow<ViewEvent> = _viewEvent.receiveAsFlow()
 
     init {
-        loadVersions()
+        loadFileHistory()
     }
 
     fun onBackClicked() {
@@ -66,12 +66,12 @@ internal class VersionHistoryViewModel @Inject constructor(
         }
     }
 
-    fun onVersionClicked(version: VersionModel) {
+    fun onEntryClicked(entry: FileHistoryEntry) {
         viewModelScope.launch {
             try {
-                val diff = versionInteractor.previewVersion(version.id)
+                val diff = fileHistoryInteractor.previewFileHistory(entry.id)
                 _viewState.value = _viewState.value.copy(
-                    preview = VersionPreviewState(version = version, diff = diff),
+                    preview = FileHistoryPreviewState(entry = entry, diff = diff),
                 )
             } catch (e: CancellationException) {
                 throw e
@@ -94,10 +94,10 @@ internal class VersionHistoryViewModel @Inject constructor(
         _viewState.value = _viewState.value.copy(restoring = true)
         viewModelScope.launch {
             try {
-                versionInteractor.restoreVersion(preview.version.id)
+                fileHistoryInteractor.restoreFileHistory(preview.entry.id)
                 _viewState.value = _viewState.value.copy(preview = null)
                 refresh()
-                val message = stringProvider.getString(R.string.settings_versions_restored)
+                val message = stringProvider.getString(R.string.settings_history_restored)
                 _viewEvent.send(ViewEvent.Toast(message))
             } catch (e: CancellationException) {
                 throw e
@@ -110,10 +110,10 @@ internal class VersionHistoryViewModel @Inject constructor(
         }
     }
 
-    fun onGroupClicked(group: VersionGroupModel) {
+    fun onGroupClicked(group: FileHistoryGroup) {
         _viewState.value = _viewState.value.copy(
             selectedGroup = group,
-            versions = emptyList(),
+            entries = emptyList(),
         )
         viewModelScope.launch {
             try {
@@ -130,14 +130,14 @@ internal class VersionHistoryViewModel @Inject constructor(
     fun onGroupBackClicked() {
         _viewState.value = _viewState.value.copy(
             selectedGroup = null,
-            versions = emptyList(),
+            entries = emptyList(),
         )
     }
 
-    fun onVersionDeleteClicked(version: VersionModel) {
+    fun onHistoryDeleteClicked(entry: FileHistoryEntry) {
         viewModelScope.launch {
             try {
-                versionStore.delete(version)
+                fileHistoryStore.delete(entry)
                 refresh()
             } catch (e: CancellationException) {
                 throw e
@@ -148,10 +148,10 @@ internal class VersionHistoryViewModel @Inject constructor(
         }
     }
 
-    fun onVersionPinClicked(version: VersionModel, pinned: Boolean) {
+    fun onHistoryPinClicked(entry: FileHistoryEntry, pinned: Boolean) {
         viewModelScope.launch {
             try {
-                versionStore.setPinned(version, pinned)
+                fileHistoryStore.setPinned(entry, pinned)
                 refresh()
             } catch (e: CancellationException) {
                 throw e
@@ -165,8 +165,8 @@ internal class VersionHistoryViewModel @Inject constructor(
     fun onDeleteGroupClicked(fileKey: String) {
         viewModelScope.launch {
             try {
-                versionStore.deleteGroup(fileKey)
-                loadVersions()
+                fileHistoryStore.deleteGroup(fileKey)
+                loadFileHistory()
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -177,49 +177,85 @@ internal class VersionHistoryViewModel @Inject constructor(
     }
 
     fun onClearAllClicked() {
+        if (_viewState.value.clearing) {
+            return
+        }
+        _viewState.value = _viewState.value.copy(clearing = true)
         viewModelScope.launch {
             try {
-                versionStore.deleteAll()
-                loadVersions()
-                val message = stringProvider.getString(R.string.settings_versions_cleared)
+                fileHistoryStore.deleteAll()
+                refresh()
+                val message = stringProvider.getString(R.string.settings_history_cleared)
                 _viewEvent.send(ViewEvent.Toast(message))
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
                 Timber.e(e, e.message)
                 _viewEvent.send(ViewEvent.Toast(e.message.orEmpty()))
+            } finally {
+                _viewState.value = _viewState.value.copy(clearing = false)
+            }
+        }
+    }
+
+    fun onClearUnchangedClicked() {
+        if (_viewState.value.clearing) {
+            return
+        }
+        _viewState.value = _viewState.value.copy(clearing = true)
+        viewModelScope.launch {
+            try {
+                val count = fileHistoryStore.deleteUnchangedGroups()
+                refresh()
+                val message = stringProvider.getString(
+                    R.string.settings_history_cleared_unchanged,
+                    count,
+                )
+                _viewEvent.send(ViewEvent.Toast(message))
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Timber.e(e, e.message)
+                _viewEvent.send(ViewEvent.Toast(e.message.orEmpty()))
+            } finally {
+                _viewState.value = _viewState.value.copy(clearing = false)
             }
         }
     }
 
     fun onMaxCountChanged(value: String) {
         val count = value.toIntOrNull() ?: return
-        settingsManager.versionMaxCount = count
+        settingsManager.fileHistoryMaxCount = count
         applyLimits()
     }
 
     fun onMaxTotalSizeChanged(value: String) {
         val size = value.toIntOrNull() ?: return
-        settingsManager.versionMaxTotalSizeMb = size
+        settingsManager.fileHistoryMaxTotalSizeMb = size
         applyLimits()
     }
 
     fun onMaxFileSizeChanged(value: String) {
         val size = value.toIntOrNull() ?: return
-        settingsManager.versionMaxFileSizeMb = size
+        settingsManager.fileHistoryMaxFileSizeMb = size
         _viewState.value = _viewState.value.copy(maxFileSizeMb = size)
     }
 
     fun onAutosaveIntervalChanged(value: String) {
         val interval = value.toIntOrNull() ?: return
-        settingsManager.versionAutosaveIntervalMin = interval
+        settingsManager.fileHistoryAutosaveIntervalMin = interval
         _viewState.value = _viewState.value.copy(autosaveIntervalMin = interval)
+    }
+
+    fun onDiffContextChanged(value: Int) {
+        settingsManager.fileHistoryDiffContext = value
+        _viewState.value = _viewState.value.copy(diffContext = value)
     }
 
     private fun applyLimits() {
         viewModelScope.launch {
             try {
-                versionStore.applyLimits()
+                fileHistoryStore.applyLimits()
                 refresh()
             } catch (e: CancellationException) {
                 throw e
@@ -230,7 +266,7 @@ internal class VersionHistoryViewModel @Inject constructor(
         }
     }
 
-    private fun loadVersions() {
+    private fun loadFileHistory() {
         viewModelScope.launch {
             try {
                 refresh()
@@ -244,30 +280,33 @@ internal class VersionHistoryViewModel @Inject constructor(
     }
 
     private suspend fun refresh() {
-        val groups = versionStore.loadGroups()
+        val groups = fileHistoryStore.loadGroups()
         val selectedGroup = _viewState.value.selectedGroup
             ?.let { selected -> groups.firstOrNull { it.fileKey == selected.fileKey } }
-        val versions = selectedGroup?.let { group ->
-            versionStore.loadVersions(group.filesystemUuid, group.fileUri)
+        val entries = selectedGroup?.let { group ->
+            fileHistoryStore.loadFileHistory(group.filesystemUuid, group.fileUri)
         }.orEmpty()
-        _viewState.value = VersionHistoryViewState(
+        _viewState.value = FileHistoryViewState(
             groups = groups,
             totalSize = groups.sumOf { it.sizeBytes },
-            versionCount = groups.sumOf { it.versionCount },
-            maxCount = settingsManager.versionMaxCount,
-            maxTotalSizeMb = settingsManager.versionMaxTotalSizeMb,
-            maxFileSizeMb = settingsManager.versionMaxFileSizeMb,
-            autosaveIntervalMin = settingsManager.versionAutosaveIntervalMin,
+            entryCount = groups.sumOf { it.entryCount },
+            maxCount = settingsManager.fileHistoryMaxCount,
+            maxTotalSizeMb = settingsManager.fileHistoryMaxTotalSizeMb,
+            maxFileSizeMb = settingsManager.fileHistoryMaxFileSizeMb,
+            autosaveIntervalMin = settingsManager.fileHistoryAutosaveIntervalMin,
             selectedGroup = selectedGroup,
-            versions = versions,
+            entries = entries,
             preview = _viewState.value.preview,
+            diffContext = settingsManager.fileHistoryDiffContext,
+            now = System.currentTimeMillis(),
+            clearing = _viewState.value.clearing,
         )
     }
 
     class Factory : ViewModelProvider.Factory {
 
         @Inject
-        lateinit var viewModelProvider: Provider<VersionHistoryViewModel>
+        lateinit var viewModelProvider: Provider<FileHistoryViewModel>
 
         @Suppress("UNCHECKED_CAST")
         override fun <T : ViewModel> create(modelClass: Class<T>): T {

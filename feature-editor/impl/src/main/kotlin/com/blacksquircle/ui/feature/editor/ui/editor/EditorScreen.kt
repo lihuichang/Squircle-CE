@@ -54,7 +54,7 @@ import com.blacksquircle.ui.core.effect.ResultEffect
 import com.blacksquircle.ui.core.extensions.daggerViewModel
 import com.blacksquircle.ui.core.extensions.showToast
 import com.blacksquircle.ui.core.mvi.ViewEvent
-import com.blacksquircle.ui.core.versions.VersionModel
+import com.blacksquircle.ui.core.history.FileHistoryEntry
 import com.blacksquircle.ui.ds.PreviewBackground
 import com.blacksquircle.ui.ds.divider.HorizontalDivider
 import com.blacksquircle.ui.ds.drawer.DrawerState
@@ -71,7 +71,7 @@ import com.blacksquircle.ui.feature.editor.ui.editor.compose.EditorToolbar
 import com.blacksquircle.ui.feature.editor.ui.editor.compose.ErrorStatus
 import com.blacksquircle.ui.feature.editor.ui.editor.compose.ExtendedKeyboard
 import com.blacksquircle.ui.feature.editor.ui.editor.compose.SearchPanel
-import com.blacksquircle.ui.feature.editor.ui.editor.compose.VersionHistoryDialog
+import com.blacksquircle.ui.feature.editor.ui.editor.compose.FileHistoryDialog
 import com.blacksquircle.ui.feature.editor.ui.editor.model.DocumentState
 import com.blacksquircle.ui.feature.editor.ui.editor.model.EditorController
 import com.blacksquircle.ui.feature.editor.ui.editor.model.ErrorAction
@@ -118,14 +118,15 @@ internal fun EditorScreen(
         onOpenFileClicked = viewModel::onOpenFileClicked,
         onSaveFileClicked = viewModel::onSaveFileClicked,
         onSaveFileAsClicked = viewModel::onSaveFileAsClicked,
-        onVersionHistoryClicked = viewModel::onVersionHistoryClicked,
-        onVersionHistoryDismissed = viewModel::onVersionHistoryDismissed,
-        onVersionClicked = viewModel::onVersionPreviewClicked,
-        onVersionPreviewDismissed = viewModel::onVersionPreviewDismissed,
-        onVersionRestoreClicked = viewModel::onVersionRestoreClicked,
-        onVersionDeleteClicked = viewModel::onVersionDeleteClicked,
-        onVersionPinClicked = viewModel::onVersionPinClicked,
-        onVersionExportClicked = viewModel::onVersionExportClicked,
+        onFileHistoryClicked = viewModel::onFileHistoryClicked,
+        onFileHistoryDismissed = viewModel::onFileHistoryDismissed,
+        onHistoryEntryClicked = viewModel::onFileHistoryPreviewClicked,
+        onFileHistoryPreviewDismissed = viewModel::onFileHistoryPreviewDismissed,
+        onHistoryRestoreClicked = viewModel::onHistoryRestoreClicked,
+        onHistoryDeleteClicked = viewModel::onHistoryDeleteClicked,
+        onHistoryPinClicked = viewModel::onHistoryPinClicked,
+        onHistoryExportClicked = viewModel::onHistoryExportClicked,
+        onDiffContextChanged = viewModel::onDiffContextChanged,
         onReloadFileClicked = viewModel::onReloadFileClicked,
         onReadOnlyClicked = viewModel::onReadOnlyClicked,
         onContentChanged = viewModel::onContentChanged,
@@ -144,6 +145,7 @@ internal fun EditorScreen(
         onFindTextChanged = viewModel::onFindTextChanged,
         onReplaceTextChanged = viewModel::onReplaceTextChanged,
         onRegexClicked = viewModel::onRegexClicked,
+        onDotAllClicked = viewModel::onDotAllClicked,
         onMatchCaseClicked = viewModel::onMatchCaseClicked,
         onWordsOnlyClicked = viewModel::onWordsOnlyClicked,
         onPreviousMatchClicked = viewModel::onPreviousMatchClicked,
@@ -182,17 +184,17 @@ internal fun EditorScreen(
         }
     }
 
-    var pendingVersionId by remember { mutableStateOf<Long?>(null) }
-    val exportVersionContract = rememberCreateFileContract(MimeType.TEXT) { result ->
+    var pendingEntryId by remember { mutableStateOf<Long?>(null) }
+    val exportFileHistoryContract = rememberCreateFileContract(MimeType.TEXT) { result ->
         when (result) {
             is ContractResult.Success -> {
-                pendingVersionId?.let { versionId ->
-                    viewModel.onVersionExportSelected(versionId, result.uri)
+                pendingEntryId?.let { entryId ->
+                    viewModel.onHistoryExportSelected(entryId, result.uri)
                 }
             }
             is ContractResult.Canceled -> Unit
         }
-        pendingVersionId = null
+        pendingEntryId = null
     }
 
     val activity = LocalActivity.current
@@ -215,9 +217,9 @@ internal fun EditorScreen(
                 is EditorViewEvent.SaveAsFileContract -> {
                     saveFileContract.launch(event.fileName)
                 }
-                is EditorViewEvent.ExportVersionContract -> {
-                    pendingVersionId = event.versionId
-                    exportVersionContract.launch(event.fileName)
+                is EditorViewEvent.ExportFileHistoryContract -> {
+                    pendingEntryId = event.entryId
+                    exportFileHistoryContract.launch(event.fileName)
                 }
                 is EditorViewEvent.Command -> {
                     scope.launch {
@@ -287,14 +289,15 @@ private fun EditorScreen(
     onOpenFileClicked: () -> Unit = {},
     onSaveFileClicked: () -> Unit = {},
     onSaveFileAsClicked: () -> Unit = {},
-    onVersionHistoryClicked: () -> Unit = {},
-    onVersionHistoryDismissed: () -> Unit = {},
-    onVersionClicked: (VersionModel) -> Unit = {},
-    onVersionPreviewDismissed: () -> Unit = {},
-    onVersionRestoreClicked: (VersionModel) -> Unit = {},
-    onVersionDeleteClicked: (VersionModel) -> Unit = {},
-    onVersionPinClicked: (VersionModel, Boolean) -> Unit = { _, _ -> },
-    onVersionExportClicked: (VersionModel) -> Unit = {},
+    onFileHistoryClicked: () -> Unit = {},
+    onFileHistoryDismissed: () -> Unit = {},
+    onHistoryEntryClicked: (FileHistoryEntry) -> Unit = {},
+    onFileHistoryPreviewDismissed: () -> Unit = {},
+    onHistoryRestoreClicked: (FileHistoryEntry) -> Unit = {},
+    onHistoryDeleteClicked: (FileHistoryEntry) -> Unit = {},
+    onHistoryPinClicked: (FileHistoryEntry, Boolean) -> Unit = { _, _ -> },
+    onHistoryExportClicked: (FileHistoryEntry) -> Unit = {},
+    onDiffContextChanged: (Int) -> Unit = {},
     onReloadFileClicked: () -> Unit = {},
     onReadOnlyClicked: () -> Unit = {},
     onContentChanged: () -> Unit = {},
@@ -313,6 +316,7 @@ private fun EditorScreen(
     onFindTextChanged: (String) -> Unit = {},
     onReplaceTextChanged: (String) -> Unit = {},
     onRegexClicked: () -> Unit = {},
+    onDotAllClicked: () -> Unit = {},
     onMatchCaseClicked: () -> Unit = {},
     onWordsOnlyClicked: () -> Unit = {},
     onPreviousMatchClicked: () -> Unit = {},
@@ -346,7 +350,7 @@ private fun EditorScreen(
                 onOpenFileClicked = onOpenFileClicked,
                 onSaveFileClicked = onSaveFileClicked,
                 onSaveFileAsClicked = onSaveFileAsClicked,
-                onVersionHistoryClicked = onVersionHistoryClicked,
+                onFileHistoryClicked = onFileHistoryClicked,
                 onReloadFileClicked = onReloadFileClicked,
                 onCutClicked = onCutClicked,
                 onCopyClicked = onCopyClicked,
@@ -427,6 +431,7 @@ private fun EditorScreen(
                     onReplaceTextChanged = onReplaceTextChanged,
                     onToggleReplaceClicked = onToggleReplaceClicked,
                     onRegexClicked = onRegexClicked,
+                    onDotAllClicked = onDotAllClicked,
                     onMatchCaseClicked = onMatchCaseClicked,
                     onWordsOnlyClicked = onWordsOnlyClicked,
                     onCloseSearchClicked = onToggleFindClicked,
@@ -480,19 +485,21 @@ private fun EditorScreen(
         }
     }
 
-    val versionHistory = viewState.versionHistory
-    if (versionHistory != null) {
-        VersionHistoryDialog(
+    val fileHistory = viewState.fileHistory
+    if (fileHistory != null) {
+        FileHistoryDialog(
             documentName = viewState.currentDocument?.document?.displayName.orEmpty(),
-            versions = versionHistory,
-            preview = viewState.versionPreview,
-            onDismiss = onVersionHistoryDismissed,
-            onVersionClicked = onVersionClicked,
-            onPreviewDismissed = onVersionPreviewDismissed,
-            onRestoreClicked = onVersionRestoreClicked,
-            onDeleteClicked = onVersionDeleteClicked,
-            onPinClicked = onVersionPinClicked,
-            onExportClicked = onVersionExportClicked,
+            entries = fileHistory,
+            preview = viewState.historyPreview,
+            diffContext = viewState.diffContext,
+            onDismiss = onFileHistoryDismissed,
+            onEntryClicked = onHistoryEntryClicked,
+            onPreviewDismissed = onFileHistoryPreviewDismissed,
+            onRestoreClicked = onHistoryRestoreClicked,
+            onDeleteClicked = onHistoryDeleteClicked,
+            onPinClicked = onHistoryPinClicked,
+            onExportClicked = onHistoryExportClicked,
+            onDiffContextChanged = onDiffContextChanged,
         )
     }
 }

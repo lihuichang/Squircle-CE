@@ -272,6 +272,39 @@ class FindReplaceTest {
     }
 
     @Test
+    fun `When toggle dot all clicked Then toggle dot all and send command`() = runTest {
+        // Given
+        val viewModel = createViewModel()
+
+        // When
+        viewModel.onToggleFindClicked()
+        viewModel.onRegexClicked()
+        viewModel.onDotAllClicked()
+
+        // Then
+        val enabled = SearchState(regex = true, dotAll = true)
+        assertEquals(enabled, viewModel.viewState.value.currentDocument?.searchState)
+
+        // When
+        viewModel.onDotAllClicked()
+
+        // Then
+        val disabled = SearchState(regex = true, dotAll = false)
+        assertEquals(disabled, viewModel.viewState.value.currentDocument?.searchState)
+
+        val viewEvents = mutableListOf<ViewEvent>()
+        backgroundScope.launch(mainDispatcherRule.testDispatcher) {
+            viewModel.viewEvent.toList(viewEvents)
+        }
+
+        val command1 = EditorViewEvent.Command(EditorCommand.Find(enabled))
+        assertTrue(command1 in viewEvents)
+
+        val command2 = EditorViewEvent.Command(EditorCommand.Find(disabled))
+        assertTrue(command2 in viewEvents)
+    }
+
+    @Test
     fun `When previous match clicked Then send previous match command`() = runTest {
         // Given
         val viewModel = createViewModel()

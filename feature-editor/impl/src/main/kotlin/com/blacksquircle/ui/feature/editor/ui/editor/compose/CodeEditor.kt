@@ -189,7 +189,9 @@ private fun CodeEditor.applySearch(searchState: SearchState) {
     try {
         val findText = searchState.findText
         if (findText.isNotEmpty()) {
-            searcher.search(findText, searchState.toSearchOptions())
+            /** sora-editor enables the multiline mode, the dotall flag is opt-in */
+            val query = if (searchState.regex && searchState.dotAll) "(?s)$findText" else findText
+            searcher.search(query, searchState.toSearchOptions())
         } else {
             searcher.stopSearch()
         }

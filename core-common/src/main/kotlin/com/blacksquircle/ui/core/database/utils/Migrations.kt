@@ -83,7 +83,7 @@ object Migrations {
     val MIGRATION_6_7 = object : Migration(6, 7) {
         override fun migrate(db: SupportSQLiteDatabase) {
             db.execSQL(
-                "CREATE TABLE IF NOT EXISTS `${Tables.FILE_VERSIONS}` (" +
+                "CREATE TABLE IF NOT EXISTS `tbl_file_versions` (" +
                     "`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, " +
                     "`file_key` TEXT NOT NULL, " +
                     "`file_uri` TEXT NOT NULL, " +
@@ -99,7 +99,37 @@ object Migrations {
             )
             db.execSQL(
                 "CREATE INDEX IF NOT EXISTS `index_tbl_file_versions_file_key_created_at` " +
-                    "ON `${Tables.FILE_VERSIONS}` (`file_key`, `created_at`)"
+                    "ON `tbl_file_versions` (`file_key`, `created_at`)"
+            )
+        }
+    }
+
+    /**
+     * The version history feature was renamed to file history, so the old table
+     * is dropped and recreated with the new name. Snapshots themselves are not
+     * migrated, the previous history is discarded.
+     */
+    val MIGRATION_7_8 = object : Migration(7, 8) {
+        override fun migrate(db: SupportSQLiteDatabase) {
+            db.execSQL("DROP TABLE IF EXISTS `tbl_file_versions`")
+            db.execSQL(
+                "CREATE TABLE IF NOT EXISTS `${Tables.FILE_HISTORY}` (" +
+                    "`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, " +
+                    "`file_key` TEXT NOT NULL, " +
+                    "`file_uri` TEXT NOT NULL, " +
+                    "`filesystem_uuid` TEXT NOT NULL, " +
+                    "`display_name` TEXT NOT NULL, " +
+                    "`created_at` INTEGER NOT NULL, " +
+                    "`size_bytes` INTEGER NOT NULL, " +
+                    "`content_hash` TEXT NOT NULL, " +
+                    "`storage_name` TEXT NOT NULL, " +
+                    "`origin` TEXT NOT NULL, " +
+                    "`pinned` INTEGER NOT NULL DEFAULT 0, " +
+                    "`label` TEXT)"
+            )
+            db.execSQL(
+                "CREATE INDEX IF NOT EXISTS `index_tbl_file_history_file_key_created_at` " +
+                    "ON `${Tables.FILE_HISTORY}` (`file_key`, `created_at`)"
             )
         }
     }

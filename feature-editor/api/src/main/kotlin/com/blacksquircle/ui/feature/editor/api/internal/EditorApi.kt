@@ -17,11 +17,11 @@
 package com.blacksquircle.ui.feature.editor.api.internal
 
 import com.blacksquircle.ui.feature.editor.api.interactor.EditorInteractor
-import com.blacksquircle.ui.feature.editor.api.interactor.VersionInteractor
+import com.blacksquircle.ui.feature.editor.api.interactor.FileHistoryInteractor
 import com.blacksquircle.ui.feature.editor.api.provider.FileIconProvider
 
 interface EditorApi {
     fun provideEditorInteractor(): EditorInteractor
-    fun provideVersionInteractor(): VersionInteractor
+    fun provideFileHistoryInteractor(): FileHistoryInteractor
     fun provideFileIconProvider(): FileIconProvider
 }
